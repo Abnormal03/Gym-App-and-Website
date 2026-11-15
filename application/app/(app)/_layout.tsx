@@ -53,7 +53,11 @@ export default function AppLayout() {
       }
 
       await savePendingBooking(pending);
-      router.replace(`/booking/confirmation?tx_ref=${pending.txRef}`);
+      router.replace(
+        pending.txRef
+          ? `/booking/confirmation?tx_ref=${encodeURIComponent(pending.txRef)}`
+          : "/booking/payment",
+      );
     } catch (error) {
       Alert.alert(
         "Unable to restore booking",

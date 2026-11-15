@@ -7,6 +7,7 @@ import { useTheme } from "../../../src/hooks/useTheme";
 import type { ThemePalette } from "../../../src/constants/colors";
 import React from "react";
 import { MaterialIcons } from "@expo/vector-icons";
+import { confirmAction } from "../../../src/utils/confirmAction";
 
 // Define props locally — no longer imported from @react-navigation/drawer
 interface DrawerContentProps {
@@ -23,22 +24,32 @@ function DrawerContent({ navigation }: DrawerContentProps) {
   const { theme } = useTheme();
 
   const pathName = usePathname();
-  const userInitials = user?.name
-    ?.trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("") || "U";
+  const userInitials =
+    user?.name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join("") || "U";
 
   const navigate = (path: string) => {
-    navigation.closeDrawer();
-    router.push(path as any);
+    // Let the drawer navigator close itself as it switches routes. Dispatching
+    // closeDrawer and a root push together can leave native and JS nav state out
+    // of sync on Android's native stack.
+    router.navigate(path as any);
   };
 
   const handleLogout = async () => {
-    navigation.closeDrawer();
-    await logout();
-    router.replace("/(auth)/login");
+    confirmAction(
+      "Log Out",
+      "Are you sure you want to log out?",
+      "Log Out",
+      async () => {
+        navigation.closeDrawer();
+        await logout();
+        router.replace("/(auth)/login");
+      },
+    );
   };
 
   return (
@@ -49,12 +60,7 @@ function DrawerContent({ navigation }: DrawerContentProps) {
       ]}
     >
       {/* User Info Header */}
-      <View
-        style={[
-          styles.userSection,
-          { borderBottomColor: theme.border },
-        ]}
-      >
+      <View style={[styles.userSection, { borderBottomColor: theme.border }]}>
         <View
           style={[
             styles.avatarCircle,
@@ -166,10 +172,7 @@ function DrawerContent({ navigation }: DrawerContentProps) {
       {/* Logout */}
       <View style={styles.logoutSection}>
         <View style={[styles.divider, { backgroundColor: theme.border }]} />
-        <TouchableOpacity
-          onPress={handleLogout}
-          style={styles.logoutBtn}
-        >
+        <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
           <MaterialIcons name="logout" size={21} color={theme.error} />
           <Text style={[styles.logoutText, { color: theme.error }]}>
             Log Out
@@ -214,12 +217,7 @@ const DrawerItem = ({
         },
       ]}
     >
-      <View
-        style={[
-          styles.drawerItemIcon,
-          { backgroundColor: "transparent" },
-        ]}
-      >
+      <View style={[styles.drawerItemIcon, { backgroundColor: "transparent" }]}>
         <MaterialIcons
           name={icon}
           size={21}
@@ -247,7 +245,7 @@ export default function DrawerLayout() {
       screenOptions={{
         headerShown: false,
         drawerStyle: {
-          width: 300,
+          width: "80%",
           backgroundColor: theme.card,
           borderRightColor: theme.border,
           borderRightWidth: 1,
@@ -255,73 +253,77 @@ export default function DrawerLayout() {
         },
         overlayColor: "rgba(0,0,0,0.48)",
         swipeEnabled: true,
-        swipeEdgeWidth: 50,
+        swipeEdgeWidth: 24,
       }}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  drawerContainer: { flexGrow: 1 },
+  drawerContainer: {
+    flexGrow: 1,
+    paddingTop: 56,
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+  },
 
   userSection: {
-    minHeight: 88,
+    minHeight: 77,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    marginTop: 18,
-    marginHorizontal: 16,
-    paddingBottom: 14,
+    gap: 14,
+    marginHorizontal: 6,
+    paddingBottom: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     justifyContent: "center",
     alignItems: "center",
     overflow: "hidden",
   },
-  avatarImage: { width: 44, height: 44, borderRadius: 22 },
-  avatarInitial: { fontSize: 14, fontWeight: "700" },
+  avatarImage: { width: 56, height: 56, borderRadius: 28 },
+  avatarInitial: { fontSize: 18, fontWeight: "600" },
   userDetails: { flex: 1, minWidth: 0 },
-  userName: { fontSize: 13, fontWeight: "700", marginBottom: 2 },
-  userEmail: { fontSize: 10 },
+  userName: { fontSize: 20, fontWeight: "700", marginBottom: 1 },
+  userEmail: { fontSize: 16 },
 
-  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 16 },
-  navSection: { paddingVertical: 8 },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 6 },
+  navSection: { paddingVertical: 0, marginTop: 12 },
 
   drawerItem: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 38,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    marginHorizontal: 12,
-    marginVertical: 1,
-    borderRadius: 10,
-    gap: 11,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginHorizontal: 0,
+    marginTop: 4,
+    borderRadius: 12,
+    gap: 14,
   },
   drawerItemIcon: {
-    width: 22,
+    width: 20,
     height: 24,
     borderRadius: 0,
     alignItems: "center",
     justifyContent: "center",
   },
-  drawerItemLabel: { fontSize: 12, fontWeight: "500" },
+  drawerItemLabel: { fontSize: 16, fontWeight: "500" },
 
-  logoutSection: { marginTop: "auto", paddingBottom: 16 },
+  logoutSection: { marginTop: "auto", paddingBottom: 0 },
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 42,
-    paddingVertical: 10,
+    minHeight: 48,
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    marginHorizontal: 12,
+    marginHorizontal: 0,
     marginTop: 12,
     borderRadius: 10,
-    gap: 11,
+    gap: 14,
   },
-  logoutText: { fontSize: 12, fontWeight: "600" },
+  logoutText: { fontSize: 16, fontWeight: "600" },
 });

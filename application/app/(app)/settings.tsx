@@ -8,7 +8,6 @@ import {
   Linking,
   Alert,
   StyleProp,
-  ViewProps,
   ViewStyle,
   Platform,
 } from "react-native";
@@ -19,6 +18,8 @@ import { useTheme } from "../../src/hooks/useTheme";
 import { usePreference } from "../../src/hooks/usePreference";
 import { Preference } from "../../src/types/user.types";
 import { ScreenHeader } from "../../src/components/common/ScreenHeader";
+import { MaterialIcons } from "@expo/vector-icons";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { userService } from "../../src/services/user.service";
@@ -52,12 +53,18 @@ export default function SettingsScreen() {
     try {
       let expoPushToken: string | null = null;
       if (enabled) {
-        if (Platform.OS === "web") throw new Error("Device push notifications are available in the mobile app.");
+        if (Platform.OS === "web")
+          throw new Error(
+            "Device push notifications are available in the mobile app.",
+          );
         const projectId =
           Constants.expoConfig?.extra?.eas?.projectId ??
           Constants.easConfig?.projectId ??
           process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
-        if (!projectId) throw new Error("Push notifications need the EAS project ID configured for this app.");
+        if (!projectId)
+          throw new Error(
+            "Push notifications need the EAS project ID configured for this app.",
+          );
         if (Platform.OS === "android") {
           await Notifications.setNotificationChannelAsync("default", {
             name: "Gym App notifications",
@@ -65,20 +72,33 @@ export default function SettingsScreen() {
           });
         }
         let { status } = await Notifications.getPermissionsAsync();
-        if (status !== "granted") ({ status } = await Notifications.requestPermissionsAsync());
-        if (status !== "granted") throw new Error("Allow notifications in your device settings to enable them.");
-        expoPushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+        if (status !== "granted")
+          ({ status } = await Notifications.requestPermissionsAsync());
+        if (status !== "granted")
+          throw new Error(
+            "Allow notifications in your device settings to enable them.",
+          );
+        expoPushToken = (
+          await Notifications.getExpoPushTokenAsync({ projectId })
+        ).data;
       }
 
       await userService.updateProfile({ expoPushToken });
       const current = useAuthStore.getState();
       if (current.user && current.token) {
-        await current.updatePref({ ...current.user, expoPushToken }, current.token);
+        await current.updatePref(
+          { ...current.user, expoPushToken },
+          current.token,
+        );
       }
       setPushEnabled(enabled);
     } catch (error) {
-      Alert.alert(enabled ? "Could not enable notifications" : "Could not update notifications",
-        error instanceof Error ? error.message : "Please try again.");
+      Alert.alert(
+        enabled
+          ? "Could not enable notifications"
+          : "Could not update notifications",
+        error instanceof Error ? error.message : "Please try again.",
+      );
     } finally {
       setPushSaving(false);
     }
@@ -166,192 +186,200 @@ export default function SettingsScreen() {
   const appVersion = Constants.expoConfig?.version ?? "2.1.0";
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.bg }]}
-      contentContainerStyle={{}}
+    <SafeAreaView
+      edges={["top"]}
+      style={[styles.safe, { backgroundColor: colors.bg }]}
     >
-      <ScreenHeader
-        title="Settings"
-        onAccountPress={() => router.push("/(drawer)/(tabs)/profile")}
-        onBackPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace("/(drawer)/(tabs)");
-        }}
-      />
-      <SettingsSection
-        title="Appearance"
-        colors={colors}
-        style={{ marginTop: 20, paddingHorizontal: 20 }}
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
       >
-        <View style={[styles.themeOptions, { borderColor: colors.border }]}>
-          {(["system", "light", "dark"] as const).map((option) => {
-            const selected = themePreference === option;
-            return (
-              <TouchableOpacity
-                key={option}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => void setThemePreference(option)}
-                style={[
-                  styles.themeOption,
-                  selected && { backgroundColor: theme.primary },
-                ]}
-              >
-                <Text
-                  style={{
-                    color: selected ? "#FFFFFF" : theme.foreground,
-                    fontWeight: "600",
-                    textTransform: "capitalize",
-                  }}
+        <ScreenHeader
+          title="Settings"
+          hideAccountButton
+          boxedBackButton
+          onAccountPress={() => router.push("/(drawer)/(tabs)/profile")}
+          onBackPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace("/(drawer)/(tabs)");
+          }}
+        />
+        <SettingsSection
+          title="Appearance"
+          colors={colors}
+          style={{ marginTop: 20, paddingHorizontal: 20 }}
+        >
+          <View style={[styles.themeOptions, { borderColor: colors.border }]}>
+            {(["system", "light", "dark"] as const).map((option) => {
+              const selected = themePreference === option;
+              return (
+                <TouchableOpacity
+                  key={option}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  onPress={() => void setThemePreference(option)}
+                  style={[
+                    styles.themeOption,
+                    selected && { backgroundColor: theme.primary },
+                  ]}
                 >
-                  {option}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        <Text style={[styles.themeHint, { color: colors.muted }]}>
-          Choose a theme for the app and sign-in screens.
-        </Text>
-      </SettingsSection>
+                  <Text
+                    style={{
+                      color: selected ? "#FFFFFF" : theme.foreground,
+                      fontWeight: "600",
+                      textTransform: "capitalize",
+                    }}
+                  >
+                    {option}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </SettingsSection>
 
-      {/* Notifications */}
-      <SettingsSection
-        title="Notifications"
-        colors={colors}
-        style={{ paddingHorizontal: 20 }}
-      >
-        {Platform.OS !== "web" && (
+        {/* Notifications */}
+        <SettingsSection
+          title="Notifications"
+          colors={colors}
+          style={{ paddingHorizontal: 20 }}
+        >
+          {Platform.OS !== "web" && (
+            <ToggleRow
+              label="Device notifications"
+              description={
+                pushSaving
+                  ? "Updating device registration..."
+                  : "Allow alerts on this device"
+              }
+              value={pushEnabled}
+              onChange={(enabled) => void updatePushRegistration(enabled)}
+              colors={colors}
+            />
+          )}
           <ToggleRow
-            label="Device notifications"
-            description={pushSaving ? "Updating device registration..." : "Allow booking and session alerts on this device"}
-            value={pushEnabled}
-            onChange={(enabled) => void updatePushRegistration(enabled)}
+            label="Booking confirmations"
+            description="When a booking is confirmed"
+            value={bookingConfirm}
+            onChange={(v) => {
+              setBookingConfirm(v);
+              setHasChanges(true);
+            }}
             colors={colors}
           />
+          <ToggleRow
+            label="Session reminders"
+            description="Reminded 1 hour before your workout"
+            value={sessionReminders}
+            onChange={(v) => {
+              setSessionReminders(v);
+              setHasChanges(true);
+            }}
+            colors={colors}
+            noBorder
+          />
+          <ToggleRow
+            label="Promotions and offers"
+            description="Deals from partner gyms"
+            value={promotions}
+            onChange={(v) => {
+              setPromotions(v);
+              setHasChanges(true);
+            }}
+            colors={colors}
+            noBorder
+          />
+        </SettingsSection>
+
+        {error && (
+          <View
+            style={[
+              styles.errorBanner,
+              { backgroundColor: theme.input, paddingHorizontal: 20 },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: theme.error }]}>
+              {error}
+            </Text>
+          </View>
         )}
-        <ToggleRow
-          label="Booking confirmations"
-          description="Get notified when a booking is confirmed"
-          value={bookingConfirm}
-          onChange={(v) => {
-            setBookingConfirm(v);
-            setHasChanges(true);
-          }}
-          colors={colors}
-        />
-        <ToggleRow
-          label="Session reminders"
-          description="Reminded 1 hour before your workout"
-          value={sessionReminders}
-          onChange={(v) => {
-            setSessionReminders(v);
-            setHasChanges(true);
-          }}
-          colors={colors}
-          noBorder
-        />
-        <ToggleRow
-          label="Promotions & offers"
-          description="Deals and offers from partner gyms"
-          value={promotions}
-          onChange={(v) => {
-            setPromotions(v);
-            setHasChanges(true);
-          }}
-          colors={colors}
-          noBorder
-        />
-      </SettingsSection>
 
-      {error && (
-        <View
-          style={[
-            styles.errorBanner,
-            { backgroundColor: theme.input, paddingHorizontal: 20 },
-          ]}
-        >
-          <Text style={[styles.errorText, { color: theme.error }]}>
-            {error}
+        {saving && (
+          <Text style={[styles.saveStatus, { color: theme.muted }]}>
+            Saving your preferences…
           </Text>
-        </View>
-      )}
+        )}
 
-      {saving && (
-        <Text style={[styles.saveStatus, { color: theme.muted }]}>
-          Saving your preferences…
-        </Text>
-      )}
+        {success && (
+          <View
+            style={[
+              styles.successBanner,
+              { backgroundColor: theme.input, paddingHorizontal: 20 },
+            ]}
+          >
+            <Text style={[styles.successText, { color: theme.success }]}>
+              ✓ {success}
+            </Text>
+          </View>
+        )}
 
-      {success && (
-        <View
-          style={[
-            styles.successBanner,
-            { backgroundColor: theme.input, paddingHorizontal: 20 },
-          ]}
+        {/* About */}
+        <SettingsSection
+          title="About and support"
+          colors={colors}
+          style={{ paddingHorizontal: 20 }}
         >
-          <Text style={[styles.successText, { color: theme.success }]}>
-            ✓ {success}
-          </Text>
-        </View>
-      )}
+          <InfoRow label="App Version" value={appVersion} colors={colors} />
+          <LinkRow
+            label="Terms of Service"
+            onPress={() => Linking.openURL("https://yourapp.com/terms")}
+            colors={colors}
+          />
+          <LinkRow
+            label="Privacy Policy"
+            onPress={() => Linking.openURL("https://yourapp.com/privacy")}
+            colors={colors}
+            noBorder
+          />
+        </SettingsSection>
 
-      {/* About */}
-      <SettingsSection
-        title="About"
-        colors={colors}
-        style={{ paddingHorizontal: 20 }}
-      >
-        <InfoRow label="App Version" value={appVersion} colors={colors} />
-        <LinkRow
-          label="Terms of Service"
-          onPress={() => Linking.openURL("https://yourapp.com/terms")}
+        {/* Support */}
+        <SettingsSection
+          title="Support"
           colors={colors}
-        />
-        <LinkRow
-          label="Privacy Policy"
-          onPress={() => Linking.openURL("https://yourapp.com/privacy")}
-          colors={colors}
-          noBorder
-        />
-      </SettingsSection>
-
-      {/* Support */}
-      <SettingsSection
-        title="Support"
-        colors={colors}
-        style={{ paddingHorizontal: 20 }}
-      >
-        <LinkRow
-          label="Help Center"
-          onPress={() => Linking.openURL("https://yourapp.com/help")}
-          colors={colors}
-        />
-        <LinkRow
-          label="Contact Us"
-          onPress={() => Linking.openURL("mailto:support@gymapp.com")}
-          colors={colors}
-          noBorder
-        />
-      </SettingsSection>
-
-      {/* Danger Zone */}
-      <SettingsSection
-        title="Danger Zone"
-        colors={colors}
-        style={{ paddingHorizontal: 20 }}
-      >
-        <TouchableOpacity
-          onPress={handleDeleteAccount}
-          style={[styles.dangerRow, { borderColor: colors.border }]}
+          style={{ paddingHorizontal: 20 }}
         >
-          <Text style={styles.dangerText}>Deactivate Account</Text>
-          <Text style={[styles.dangerArrow, { color: colors.muted }]}>▶</Text>
-        </TouchableOpacity>
-      </SettingsSection>
+          <LinkRow
+            label="Help Center"
+            onPress={() => Linking.openURL("https://yourapp.com/help")}
+            colors={colors}
+          />
+          <LinkRow
+            label="Contact Us"
+            onPress={() => Linking.openURL("mailto:support@gymapp.com")}
+            colors={colors}
+            noBorder
+          />
+        </SettingsSection>
 
-      <View style={{ height: 40 }} />
-    </ScrollView>
+        {/* Danger Zone */}
+        <SettingsSection
+          title="Danger Zone"
+          colors={colors}
+          style={{ paddingHorizontal: 20 }}
+        >
+          <TouchableOpacity
+            onPress={handleDeleteAccount}
+            style={[styles.dangerRow, { borderColor: colors.border }]}
+          >
+            <Text style={styles.dangerText}>Deactivate Account</Text>
+            <Text style={[styles.dangerArrow, { color: colors.muted }]}>▶</Text>
+          </TouchableOpacity>
+        </SettingsSection>
+
+        <View style={{ height: 40 }} />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -440,7 +468,7 @@ const LinkRow = ({
     ]}
   >
     <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
-    <Text style={{ color: colors.muted }}>▶</Text>
+    <MaterialIcons name="chevron-right" size={24} color={colors.muted} />
   </TouchableOpacity>
 );
 
@@ -467,11 +495,13 @@ const InfoRow = ({
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: Platform.OS !== "web" ? 25 : 0 },
+  safe: { flex: 1 },
+  container: { flex: 1 },
+  content: { paddingBottom: 32 },
 
   section: { marginBottom: 24 },
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.8,
@@ -479,37 +509,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   sectionCard: {
-    borderRadius: 14,
+    borderRadius: 22,
     borderWidth: 1,
     overflow: "hidden",
   },
   themeOptions: {
     flexDirection: "row",
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 22,
     padding: 4,
-    margin: 12,
+    marginHorizontal: 0,
+    marginTop: 0,
+    marginBottom: 0,
   },
   themeOption: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 9,
+    paddingVertical: 14,
+    borderRadius: 17,
   },
-  themeHint: { fontSize: 12, marginHorizontal: 16, marginBottom: 12 },
   saveStatus: { fontSize: 12, marginHorizontal: 24, marginBottom: 12 },
 
   row: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 14,
+    paddingVertical: 18,
     paddingHorizontal: 16,
     minHeight: 56,
   },
-  rowLabel: { fontSize: 15, fontWeight: "500" },
-  rowDesc: { fontSize: 12, marginTop: 2 },
+  rowLabel: { fontSize: 16, fontWeight: "500" },
+  rowDesc: { fontSize: 14, marginTop: 2 },
 
   dangerRow: {
     flexDirection: "row",

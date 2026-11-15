@@ -18,6 +18,7 @@ import { Feather, Ionicons, MaterialIcons } from "@expo/vector-icons";
 type AddOn = {
   id: string;
   title: string;
+  description: string;
   badge: string;
   accent: string;
 };
@@ -25,21 +26,24 @@ type AddOn = {
 const addOns: AddOn[] = [
   {
     id: "trainer",
-    title: "Personal Trainer",
-    badge: "MOST POPULAR",
+    title: "Personal trainer",
+    description: "1:1 coaching on your session",
+    badge: "Most popular",
     accent: "#2E68F4",
   },
   {
     id: "physio",
     title: "Physiotherapist",
-    badge: "RECOVERY & MOBILITY",
-    accent: "#d90024",
+    description: "Guided rehab and mobility work",
+    badge: "Recovery and mobility",
+    accent: "#2854E8",
   },
   {
     id: "solo",
-    title: "Self-Guided Session",
-    badge: "INDEPENDENT",
-    accent: "#00D99A",
+    title: "Self-guided session",
+    description: "Train on your own, no add-on",
+    badge: "Independent",
+    accent: "#2854E8",
   },
 ];
 
@@ -77,19 +81,21 @@ export default function CustomizeBookingPage() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <ScreenHeader title="Customize Session" />
+          <ScreenHeader
+            title="Customize session"
+            subtitle={gymName ?? "Selected gym"}
+            hideAccountButton
+            boxedBackButton
+          />
 
-          <View style={styles.locationHeader}>
-            <Text>
-              <MaterialIcons name="my-location" color={theme.success} />{" "}
+          <View style={styles.intro}>
+            <Text style={[styles.sectionTitle, { color: theme.foreground }]}>
+              Add professional support
             </Text>
-            <Text style={[styles.location, { color: theme.muted }]}>
-              {gymName ?? "Selected gym"}
+            <Text style={[styles.description, { color: theme.muted }]}>
+              Pick who guides your session. You can change this before payment.
             </Text>
           </View>
-          <Text style={[styles.sectionTitle, { color: theme.foreground }]}>
-            Professional Support
-          </Text>
 
           <View style={styles.options}>
             {addOns.map((option) => {
@@ -98,17 +104,14 @@ export default function CustomizeBookingPage() {
                 <Pressable
                   key={option.id}
                   accessibilityRole="radio"
+                    accessibilityLabel={`${option.title}. ${option.description}`}
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => setSelected(option.id)}
                   style={({ pressed }) => [
                     styles.option,
                     {
-                      backgroundColor: isSelected
-                        ? mode === "dark"
-                          ? "#29344C"
-                          : "#E8EEFF"
-                        : theme.card,
-                      borderColor: isSelected ? "transparent" : theme.card,
+                      backgroundColor: theme.card,
+                      borderColor: isSelected ? theme.primary : theme.border,
                     },
                     pressed && styles.pressed,
                   ]}
@@ -117,18 +120,14 @@ export default function CustomizeBookingPage() {
                     style={[
                       styles.optionIcon,
                       {
-                        backgroundColor: isSelected
-                          ? option.accent
-                          : mode === "dark"
-                            ? "#2A2D32"
-                            : "#EEF0F6",
+                        backgroundColor: mode === "dark" ? "#263553" : "#E8EEFF",
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.icon,
-                        { color: isSelected ? "#FFFFFF" : option.accent },
+                        { color: option.accent },
                       ]}
                     >
                       {option.id === "solo" && (
@@ -148,16 +147,17 @@ export default function CustomizeBookingPage() {
                     >
                       {option.title}
                     </Text>
+                    <Text style={[styles.optionDescription, { color: theme.muted }]}>
+                      {option.description}
+                    </Text>
                     <Text
                       style={[
                         styles.badge,
                         {
-                          color: isSelected ? theme.success : theme.muted,
-                          backgroundColor: isSelected
-                            ? "#155E59"
-                            : mode === "dark"
-                              ? "#303138"
-                              : "#E8E8EF",
+                          color: option.id === "trainer" ? theme.success : theme.primary,
+                          backgroundColor: option.id === "trainer"
+                            ? mode === "dark" ? "#173B34" : "#D9F5E7"
+                            : mode === "dark" ? "#263553" : "#E8EEFF",
                         },
                       ]}
                     >
@@ -170,9 +170,8 @@ export default function CustomizeBookingPage() {
                       {
                         backgroundColor: isSelected
                           ? theme.primary
-                          : mode === "dark"
-                            ? "#303238"
-                            : "#DADCE6",
+                          : "transparent",
+                        borderColor: isSelected ? theme.primary : theme.border,
                       },
                     ]}
                   >
@@ -192,10 +191,10 @@ export default function CustomizeBookingPage() {
         >
           <Button
             mode={mode}
-            title="CONTINUE"
+            title="Continue"
             onPress={handleSubmit}
             style={[styles.continueButton]}
-            textStyle={{ fontWeight: "500" }}
+            textStyle={{ fontWeight: "600" }}
           />
         </View>
       </View>
@@ -207,66 +206,49 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   screen: { flex: 1, width: "100%", maxWidth: 520, alignSelf: "center" },
   content: { paddingBottom: 150 },
-  location: {
-    fontFamily: "monospace",
-    fontSize: 12,
+  intro: { marginHorizontal: 20, marginTop: 22, marginBottom: 22 },
+  sectionTitle: {
+    fontSize: 25,
     fontWeight: "700",
-    letterSpacing: 1.1,
+    marginBottom: 5,
   },
-  locationHeader: {
-    marginTop: 10,
-    flex: 1,
+  description: { fontSize: 15, lineHeight: 21 },
+  options: { gap: 12, paddingHorizontal: 20 },
+  option: {
+    minHeight: 106,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 16,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    marginBottom: 18,
-    paddingHorizontal: 10,
-  },
-  options: { gap: 16, paddingHorizontal: 20 },
-  option: {
-    minHeight: 80,
-    borderRadius: 13,
-    borderWidth: 1,
-    padding: 20,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
+    gap: 14,
   },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
   optionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
   },
   icon: { fontSize: 25, fontWeight: "700" },
-  optionCopy: { flex: 1, gap: 6 },
-  optionTitle: { fontSize: 19, fontWeight: "600" },
+  optionCopy: { flex: 1, gap: 4 },
+  optionTitle: { fontSize: 17, fontWeight: "600" },
+  optionDescription: { fontSize: 13, lineHeight: 18 },
   badge: {
     alignSelf: "flex-start",
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 10,
-    fontFamily: "monospace",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1,
-  },
-  description: {
-    marginTop: 8,
-    fontFamily: "monospace",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
     fontSize: 12,
-    letterSpacing: 1.2,
+    fontWeight: "600",
   },
   radio: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
     borderRadius: 13,
+    borderWidth: 2,
+    borderColor: "#DFE5EF",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -276,10 +258,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 24,
-    paddingTop: 16,
-    paddingBottom: 22,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
     borderTopWidth: 1,
   },
-  continueButton: { minHeight: 48, borderRadius: 8 },
+  continueButton: { minHeight: 64, borderRadius: 18 },
 });

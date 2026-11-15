@@ -3,8 +3,13 @@ import { PaymentStatus, VerifyPaymentResult } from '../types/booking.types';
 
 export const resolvePaymentStatus = (
   result: VerifyPaymentResult,
-  countdownExpired: boolean
 ): PaymentStatus => {
+
+  if (result.needsManualRefund && (result.localStatus === 'success' || result.chapaStatus === 'success')) {
+    return 'success';
+  }
+
+  if (result.expired || result.bookingStatus === 'expired') return 'expired';
 
   if (
     result.localStatus === 'success' ||
@@ -18,15 +23,7 @@ export const resolvePaymentStatus = (
     return 'failed';
   }
 
-  if (
-    result.bookingStatus === 'cancelled' &&
-    result.localStatus === 'pending'
-  ) {
-    return 'expired';
-  }
-  if (countdownExpired) {
-    return 'expired';
-  }
+  if (result.bookingStatus === 'cancelled') return 'failed';
 
   // Still waiting
   return 'pending';

@@ -7,7 +7,7 @@ const PENDING_BOOKING_KEY = 'pendingBooking';
 const PENDING_ADDONS_KEY = 'pendingBookingAddons';
 
 export interface PendingBooking {
-  txRef: string;
+  txRef: string | null;
   bookingId: number;
   expiresAt: string;
   gymName: string;
@@ -16,7 +16,7 @@ export interface PendingBooking {
   totalAmount?: number;
   slotStart: string;
   slotEnd: string;
-  checkoutUrl: string;
+  checkoutUrl: string | null;
   bookingType?: 'SINGLE' | 'GROUP';
   headcount?: number;
   gymId?: number;
@@ -50,6 +50,7 @@ export interface PendingNutritionChoice {
 }
 
 interface PendingAddons {
+  gymId: number | null;
   supportChoice: PendingSupportChoice | null;
   nutritionChoice: PendingNutritionChoice | null;
   nutritionSkipped: boolean;
@@ -57,6 +58,7 @@ interface PendingAddons {
 
 export interface BookingState {
   gymId: number | null;
+  pendingAddonsGymId: number | null;
   gymName: string | null;
   packageId: number | null;
   packageName: string | null;
@@ -83,6 +85,7 @@ export interface BookingState {
   hydratePendingAddons: () => Promise<void>;
   savePendingBooking: (data: PendingBooking) => Promise<boolean>;
   loadPendingBooking: () => Promise<PendingBooking | null>;
+  updatePendingPayment: (payment: { txRef: string; checkoutUrl: string }) => Promise<void>;
   clearPendingBooking: () => Promise<void>;
   reset: () => void;
 }
@@ -106,11 +109,13 @@ const initialState = {
   supportChoice: null,
   nutritionChoice: null,
   nutritionSkipped: false,
+  pendingAddonsGymId: null,
 };
 
 const isPendingAddons = (value: unknown): value is PendingAddons => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const addons = value as Record<string, unknown>;
+  if (addons.gymId !== null && typeof addons.gymId !== 'number') return false;
   const support = addons.supportChoice;
   const nutrition = addons.nutritionChoice;
   const isRecord = (candidate: unknown): candidate is Record<string, unknown> =>
@@ -145,6 +150,7 @@ const isPendingAddons = (value: unknown): value is PendingAddons => {
   return (
     supportValid &&
     nutritionValid &&
+    (addons.gymId === null || typeof addons.gymId === 'number') &&
     typeof addons.nutritionSkipped === 'boolean'
   );
 };
@@ -157,14 +163,36 @@ export const useBookingStore = create<BookingState>((set, get) => {
   ) => {
     const operation = addonStorageQueue.then(async () => {
       const current = {
+        gymId: get().pendingAddonsGymId ?? get().gymId,
         supportChoice: get().supportChoice,
         nutritionChoice: get().nutritionChoice,
         nutritionSkipped: get().nutritionSkipped,
       };
       const next = update(current);
       await AsyncStorage.setItem(PENDING_ADDONS_KEY, JSON.stringify(next));
-      set(next);
+      const { gymId: pendingAddonsGymId, ...choices } = next;
+      set({ ...choices, pendingAddonsGymId });
     });
+    addonStorageQueue = operation.catch(() => undefined);
+    return operation;
+  };
+
+  const clearAddonsForGym = (gymId: number | null) => {
+    const next: PendingAddons = {
+      gymId,
+      supportChoice: null,
+      nutritionChoice: null,
+      nutritionSkipped: false,
+    };
+    set({
+      supportChoice: null,
+      nutritionChoice: null,
+      nutritionSkipped: false,
+      pendingAddonsGymId: gymId,
+    });
+    const operation = addonStorageQueue.then(() =>
+      AsyncStorage.setItem(PENDING_ADDONS_KEY, JSON.stringify(next)),
+    );
     addonStorageQueue = operation.catch(() => undefined);
     return operation;
   };
@@ -172,8 +200,30 @@ export const useBookingStore = create<BookingState>((set, get) => {
   return {
     ...initialState,
 
-    setBookingDetails: (details) =>
-      set((state) => ({ ...state, ...details })),
+    setBookingDetails: (details) => {
+      const currentGymId = get().gymId;
+      const nextGymId = details.gymId ?? currentGymId;
+      const gymChanged = nextGymId !== currentGymId;
+      const addonsBelongToAnotherGym =
+        nextGymId !== null &&
+        get().pendingAddonsGymId !== null &&
+        get().pendingAddonsGymId !== nextGymId;
+      set((state) => ({
+        ...state,
+        ...details,
+        ...(gymChanged && addonsBelongToAnotherGym
+          ? {
+              supportChoice: null,
+              nutritionChoice: null,
+              nutritionSkipped: false,
+              pendingAddonsGymId: nextGymId,
+            }
+          : {}),
+      }));
+      if (gymChanged && addonsBelongToAnotherGym) {
+        void clearAddonsForGym(nextGymId);
+      }
+    },
 
     saveSupportChoice: (supportChoice) =>
       updatePendingAddons((current) => ({ ...current, supportChoice })),
@@ -197,6 +247,7 @@ export const useBookingStore = create<BookingState>((set, get) => {
 
     resetPendingAddons: () =>
       updatePendingAddons(() => ({
+        gymId: get().gymId,
         supportChoice: null,
         nutritionChoice: null,
         nutritionSkipped: false,
@@ -217,13 +268,27 @@ export const useBookingStore = create<BookingState>((set, get) => {
           await AsyncStorage.removeItem(PENDING_ADDONS_KEY);
           return;
         }
-        set(addons);
+        const currentGymId = get().gymId;
+        if (currentGymId !== null && addons.gymId !== currentGymId) {
+          await AsyncStorage.removeItem(PENDING_ADDONS_KEY);
+          clearAddonsForGym(currentGymId);
+          return;
+        }
+        const { gymId: pendingAddonsGymId, ...choices } = addons;
+        set({ ...choices, pendingAddonsGymId });
       });
       addonStorageQueue = operation.catch(() => undefined);
       await operation;
     },
 
     savePendingBooking: async (data) => {
+      if (
+        data.gymId != null &&
+        get().pendingAddonsGymId != null &&
+        get().pendingAddonsGymId !== data.gymId
+      ) {
+        await clearAddonsForGym(data.gymId);
+      }
       await writeItem(PENDING_BOOKING_KEY, JSON.stringify(data));
       set({
         gymId: data.gymId ?? get().gymId,
@@ -253,6 +318,15 @@ export const useBookingStore = create<BookingState>((set, get) => {
       } catch {
         return null;
       }
+    },
+
+    updatePendingPayment: async ({ txRef, checkoutUrl }) => {
+      const raw = await readItem(PENDING_BOOKING_KEY);
+      if (!raw) throw new Error('No pending booking is available to retry.');
+      const pending = JSON.parse(raw) as PendingBooking;
+      const updated = { ...pending, txRef, checkoutUrl };
+      await writeItem(PENDING_BOOKING_KEY, JSON.stringify(updated));
+      set({ txRef, checkoutUrl });
     },
 
     clearPendingBooking: async () => {

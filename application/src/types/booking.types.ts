@@ -14,6 +14,10 @@ export interface CheckoutRequest {
     firstSessionStartsAt: string;
   };
   consultation?: { consultantId?: number; assignmentToken?: string };
+  /** Use the app's registered deep link for Chapa's post-payment return. */
+  returnToApp?: boolean;
+  /** Amount shown from the latest quote; backend re-prices and rejects mismatches. */
+  expectedTotal?: number;
 }
 
 export interface CheckoutQuoteItem {
@@ -45,6 +49,10 @@ export interface CreateCheckoutResponse {
     checkoutUrl: string | null;
     txRef?: string;
     requiresPayment: boolean;
+    paymentInitializationPending?: boolean;
+    paymentInitializationMessage?: string | null;
+    slotStart?: string;
+    slotEnd?: string;
   };
 }
 
@@ -93,10 +101,13 @@ export interface InitializePaymentResponse {
 
 // What your verify endpoint returns
 export interface VerifyPaymentResult {
-  localStatus: 'pending' | 'success' | 'failed';
+  paymentAmount?: number | string;
+  localStatus: 'pending' | 'success' | 'failed' | 'expired';
   chapaStatus: 'success' | 'failed' | null;
-  bookingStatus: 'pending' | 'confirmed' | 'cancelled' | 'checked_in';
+  bookingStatus: 'pending' | 'confirmed' | 'cancelled' | 'checked_in' | 'expired' | 'payment_failed';
   qrCode: string | null;
+  needsManualRefund?: boolean;
+  expired?: boolean;
 }
 
 export interface VerifyPaymentResponse {
@@ -165,7 +176,10 @@ export interface MyBooking {
   packageName?: string | null;
   order?: {
     id: number;
+    createdAt?: string;
     totalAmount: number | string;
+    needsManualRefund?: boolean;
+    refundNote?: string | null;
     items: Array<{
       id: number;
       type: string;
@@ -180,6 +194,11 @@ export interface MyBooking {
         expiresAt?: string | null;
       } | null;
     }>;
+  } | null;
+  payment?: {
+    amount: number | string;
+    currency: string;
+    status: PaymentStatus;
   } | null;
   sessions?: Array<{
     id: number;

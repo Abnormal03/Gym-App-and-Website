@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,6 +14,8 @@ import { bookingService } from "../../../src/services/booking.service";
 import type { MemberPaymentHistoryEntry } from "../../../src/types/booking.types";
 import { useTheme } from "../../../src/hooks/useTheme";
 import type { ThemePalette } from "../../../src/constants/colors";
+import { resolveOrderAmount } from "../../../src/utils/resolveOrderAmount";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 type PaymentFilter =
   | "all"
@@ -61,7 +62,9 @@ const formatMoney = (amount: number | string, currency: string) =>
     maximumFractionDigits: 2,
   })}`;
 
-const statusLabel = (status: MemberPaymentHistoryEntry["status"]) => {
+const statusLabel = (payment: MemberPaymentHistoryEntry) => {
+  if (payment.booking.order?.needsManualRefund) return "Refund under review";
+  const status = payment.status;
   switch (status) {
     case "success":
       return "Paid";
@@ -129,7 +132,7 @@ export default function PaymentHistoryScreen() {
   });
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <View style={styles.header}>
         <TouchableOpacity
           accessibilityRole="button"
@@ -141,10 +144,10 @@ export default function PaymentHistoryScreen() {
           }
           style={styles.backButton}
         >
-          <MaterialIcons name="arrow-back" size={23} color={theme.foreground} />
+          <MaterialIcons name="chevron-left" size={28} color={theme.foreground} />
         </TouchableOpacity>
         <View style={styles.headerTitles}>
-          <Text style={styles.title}>Payment History</Text>
+            <Text style={styles.title}>Payment history</Text>
           <Text style={styles.subtitle}>
             Your bookings and payment timeline
           </Text>
@@ -194,7 +197,7 @@ export default function PaymentHistoryScreen() {
                 );
               })}
             </ScrollView>
-            <Text style={styles.filterHelp}>{FILTER_HELP[filter]}</Text>
+            {filter === "all" ? null : <Text style={styles.filterHelp}>{FILTER_HELP[filter]}</Text>}
           </>
         ) : null}
         {loading ? (
@@ -236,68 +239,35 @@ export default function PaymentHistoryScreen() {
             </Text>
           </View>
         ) : (
-          filteredPayments.map((payment) => (
-            <PaymentCard key={payment.id} payment={payment} theme={theme} />
-          ))
+          <>
+            {groupByMonth(filteredPayments).map(({ label, entries }) => (
+              <View key={label}>
+                <Text style={styles.monthLabel}>{label}</Text>
+                {entries.map((payment) => (
+                  <PaymentCard key={payment.id} payment={payment} theme={theme} onPress={() => router.push(`/payment-history/${payment.id}` as any)} />
+                ))}
+              </View>
+            ))}
+            <Text style={styles.listHint}>Tap a payment to see its charges and timeline.</Text>
+          </>
         )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 function PaymentCard({
   payment,
   theme,
+  onPress,
 }: {
   payment: MemberPaymentHistoryEntry;
   theme: ThemePalette;
+  onPress: () => void;
 }) {
   const styles = createStyles(theme);
-  const timeline: Array<{
-    label: string;
-    date: string;
-    icon:
-      | "event-note"
-      | "payments"
-      | "fitness-center"
-      | "check-circle"
-      | "currency-exchange"
-      | "error-outline";
-  }> = [
-    {
-      label: "Booking created",
-      date: payment.booking.createdAt,
-      icon: "event-note" as const,
-    },
-    {
-      label: "Payment initialized",
-      date: payment.createdAt,
-      icon: "payments" as const,
-    },
-    {
-      label: "Gym visit",
-      date: payment.booking.slotStart,
-      icon: "fitness-center" as const,
-    },
-  ];
-  if (payment.status !== "pending" && payment.updatedAt) {
-    timeline.push({
-      label: `Payment ${statusLabel(payment.status).toLowerCase()}`,
-      date: payment.updatedAt,
-      icon:
-        payment.status === "success"
-          ? "check-circle"
-          : payment.status === "refunded"
-            ? "currency-exchange"
-            : "error-outline",
-    });
-  }
-  timeline.sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-  );
-
   return (
-    <View style={styles.card}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`View payment for ${payment.booking.gym.name}`} onPress={onPress} style={styles.card}>
       <View style={styles.cardTop}>
         <View style={styles.gymIcon}>
           <MaterialIcons
@@ -307,90 +277,47 @@ function PaymentCard({
           />
         </View>
         <View style={styles.gymInfo}>
-          <Text style={styles.gymName} numberOfLines={1}>
-            {payment.booking.gym.name}
-          </Text>
-          <Text style={styles.bookingMeta}>Booking #{payment.bookingId}</Text>
+          <Text style={styles.gymName} numberOfLines={2}>{payment.booking.gym.name}</Text>
+          <Text style={styles.bookingMeta}>{payment.booking.package?.name ?? "Gym booking"}</Text>
+          <Text style={styles.bookingMeta}>Booking #{payment.bookingId} · {new Date(payment.createdAt).toLocaleDateString("en-ET", { timeZone: ADDIS_TIME_ZONE, month: "short", day: "numeric" })}</Text>
         </View>
-        <View style={[styles.statusBadge, statusStyle(payment.booking.status === "expired" || payment.status === "expired" ? "expired" : payment.status, theme)]}>
+        <View style={styles.paymentEnd}>
+        <Text style={styles.amount}>{formatMoney(resolveOrderAmount({ paymentAmount: payment.amount, orderTotal: payment.booking.order?.totalAmount, itemAmounts: payment.booking.order?.items.map((item) => item.amount) }).value, payment.currency)}</Text>
+        <View style={[styles.statusBadge, statusStyle(payment.booking.order?.needsManualRefund ? "review" : payment.booking.status === "expired" || payment.status === "expired" ? "expired" : payment.status, theme)]}>
           <Text
-            style={[styles.statusText, statusTextStyle(payment.booking.status === "expired" || payment.status === "expired" ? "expired" : payment.status, theme)]}
+            style={[styles.statusText, statusTextStyle(payment.booking.order?.needsManualRefund ? "review" : payment.booking.status === "expired" || payment.status === "expired" ? "expired" : payment.status, theme)]}
           >
-            {payment.booking.status === "expired" || payment.status === "expired" ? "Expired" : statusLabel(payment.status)}
+            {payment.booking.order?.needsManualRefund
+              ? "Refund under review"
+              : payment.booking.status === "expired" || payment.status === "expired"
+                ? "Expired"
+                : statusLabel(payment)}
           </Text>
         </View>
-      </View>
-
-      <Text style={styles.amount}>
-        {formatMoney(payment.amount, payment.currency)}
-      </Text>
-      <Text style={styles.packageName}>
-        {payment.booking.package?.name ?? "Gym booking"}
-      </Text>
-
-      {payment.booking.order?.items?.length ? (
-        <View style={styles.items}>
-          {payment.booking.order.items.map((item) => (
-            <View key={item.id} style={styles.itemRow}>
-              <Text style={styles.itemLabel} numberOfLines={2}>
-                {item.label}
-              </Text>
-              <Text style={styles.itemAmount}>
-                {formatMoney(item.amount, payment.currency)}
-              </Text>
-            </View>
-          ))}
         </View>
-      ) : null}
-
-      <View style={styles.timelineHeader}>
-        <Text style={styles.timelineTitle}>Timeline</Text>
-        <Text style={styles.timelineStatus}>
-          Current status: {payment.booking.status === "expired" || payment.status === "expired" ? "Expired" : statusLabel(payment.status)}
-        </Text>
+        <MaterialIcons name="chevron-right" size={24} color={theme.muted} />
       </View>
-      <View style={styles.timeline}>
-        {timeline.map((event, index) => (
-          <View key={`${payment.id}-${event.label}`} style={styles.eventRow}>
-            <View style={styles.eventRail}>
-              <View style={styles.eventDot}>
-                <MaterialIcons
-                  name={event.icon}
-                  size={13}
-                  color={theme.primary}
-                />
-              </View>
-              {index < timeline.length - 1 ? (
-                <View style={styles.eventLine} />
-              ) : null}
-            </View>
-            <View style={styles.eventTextBlock}>
-              <Text style={styles.eventLabel}>{event.label}</Text>
-              <Text style={styles.eventDate}>{formatDateTime(event.date)}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-
-      {payment.booking.order?.needsManualRefund ? (
-        <View style={styles.refundNotice}>
-          <MaterialIcons name="info-outline" size={17} color={theme.error} />
-          <Text style={styles.refundText}>
-            {payment.booking.order.refundNote ||
-              "This payment requires refund review."}
-          </Text>
-        </View>
-      ) : null}
-    </View>
+    </TouchableOpacity>
   );
 }
 
+function groupByMonth(payments: MemberPaymentHistoryEntry[]) {
+  const groups = new Map<string, MemberPaymentHistoryEntry[]>();
+  for (const payment of [...payments].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))) {
+    const label = new Date(payment.createdAt).toLocaleDateString("en-US", { timeZone: ADDIS_TIME_ZONE, month: "long", year: "numeric" }).toUpperCase();
+    groups.set(label, [...(groups.get(label) ?? []), payment]);
+  }
+  return [...groups].map(([label, entries]) => ({ label, entries }));
+}
+
 const statusStyle = (
-  status: MemberPaymentHistoryEntry["status"],
+  status: MemberPaymentHistoryEntry["status"] | "review",
   theme: ThemePalette,
 ) => ({
   backgroundColor:
-    status === "success" || status === "refunded"
+    status === "review"
+      ? "#FEF3C7"
+      : status === "success" || status === "refunded"
       ? theme.success + "1A"
       : status === "pending" || status === "expired"
         ? theme.primary + "1A"
@@ -398,11 +325,13 @@ const statusStyle = (
 });
 
 const statusTextStyle = (
-  status: MemberPaymentHistoryEntry["status"],
+  status: MemberPaymentHistoryEntry["status"] | "review",
   theme: ThemePalette,
 ) => ({
   color:
-    status === "success" || status === "refunded"
+    status === "review"
+      ? "#8A5A0B"
+      : status === "success" || status === "refunded"
       ? theme.success
       : status === "pending" || status === "expired"
         ? theme.primary
@@ -411,23 +340,16 @@ const statusTextStyle = (
 
 const createStyles = (theme: ThemePalette) =>
   StyleSheet.create({
-    screen: {
-      flex: 1,
-      paddingTop: Platform.OS !== "web" ? 20 : 0,
-      backgroundColor: theme.background,
-    },
+    screen: { flex: 1, backgroundColor: theme.background, width: "100%", maxWidth: 640, alignSelf: "center" },
     header: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 18,
-      paddingTop: 30,
-      paddingBottom: 12,
-      gap: 12,
+      minHeight: 82, paddingHorizontal: 20, paddingVertical: 12, gap: 12,
     },
     backButton: {
-      width: 42,
-      height: 42,
-      borderRadius: 14,
+      width: 46,
+      height: 46,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.card,
@@ -437,13 +359,13 @@ const createStyles = (theme: ThemePalette) =>
     headerTitles: { flex: 1 },
     title: { color: theme.foreground, fontSize: 22, fontWeight: "700" },
     subtitle: { color: theme.muted, fontSize: 13, marginTop: 3 },
-    content: { padding: 16, paddingBottom: 36, flexGrow: 1 },
-    filters: { flexGrow: 0, marginBottom: 16, marginHorizontal: -16 },
-    filterContent: { paddingHorizontal: 16, gap: 8 },
+    content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 36, flexGrow: 1 },
+    filters: { flexGrow: 0, marginBottom: 12, marginHorizontal: -20 },
+    filterContent: { paddingHorizontal: 20, gap: 8 },
     filterChip: {
-      borderRadius: 20,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      borderRadius: 24,
+      paddingHorizontal: 19,
+      paddingVertical: 13,
       backgroundColor: theme.card,
       borderWidth: 1,
       borderColor: theme.border,
@@ -452,8 +374,10 @@ const createStyles = (theme: ThemePalette) =>
       backgroundColor: theme.primary,
       borderColor: theme.primary,
     },
-    filterText: { color: theme.muted, fontSize: 13, fontWeight: "600" },
-    filterTextSelected: { color: theme.foreground },
+    filterText: { color: theme.muted, fontSize: 14, fontWeight: "600" },
+    filterTextSelected: { color: "#FFFFFF" },
+    monthLabel: { color: theme.muted, fontSize: 13, fontWeight: "700", letterSpacing: 1, marginTop: 17, marginBottom: 12 },
+    listHint: { color: theme.muted, fontSize: 14, textAlign: "center", marginTop: 24, marginBottom: 10 },
     filterHelp: {
       color: theme.muted,
       fontSize: 12,
@@ -486,25 +410,26 @@ const createStyles = (theme: ThemePalette) =>
     },
     retryText: { color: theme.foreground, fontWeight: "700" },
     card: {
-      borderRadius: 18,
+      borderRadius: 22,
       backgroundColor: theme.card,
       borderColor: theme.border,
       borderWidth: 1,
-      padding: 16,
-      marginBottom: 15,
+      padding: 18,
+      marginBottom: 0,
     },
     cardTop: { flexDirection: "row", alignItems: "center", gap: 10 },
     gymIcon: {
-      width: 42,
-      height: 42,
-      borderRadius: 14,
+      width: 72,
+      height: 72,
+      borderRadius: 22,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.primary + "1A",
     },
     gymInfo: { flex: 1 },
-    gymName: { color: theme.foreground, fontSize: 15, fontWeight: "700" },
-    bookingMeta: { color: theme.muted, fontSize: 12, marginTop: 3 },
+    gymName: { color: theme.foreground, fontSize: 19, fontWeight: "600" },
+    bookingMeta: { color: theme.muted, fontSize: 15, marginTop: 3 },
+    paymentEnd: { alignItems: "flex-end", gap: 8 },
     statusBadge: {
       borderRadius: 20,
       paddingHorizontal: 10,
@@ -513,9 +438,9 @@ const createStyles = (theme: ThemePalette) =>
     statusText: { fontSize: 12, fontWeight: "700" },
     amount: {
       color: theme.foreground,
-      fontSize: 25,
-      fontWeight: "800",
-      marginTop: 17,
+      fontSize: 17,
+      fontWeight: "700",
+      marginTop: 0,
     },
     packageName: { color: theme.muted, fontSize: 14, marginTop: 3 },
     items: {

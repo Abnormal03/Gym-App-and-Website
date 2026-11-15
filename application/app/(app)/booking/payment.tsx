@@ -8,11 +8,13 @@ import {
   Alert,
   Platform,
 } from "react-native";
+import { useState } from "react";
 import { useRouter } from "expo-router";
 import { useBookingStore } from "../../../src/store/booking.store";
 import { useCountdown } from "../../../src/hooks/useCountdown";
 import { useTheme } from "../../../src/hooks/useTheme";
 import type { ThemePalette } from "../../../src/constants/colors";
+import { bookingService } from "../../../src/services/booking.service";
 
 export default function BookingPaymentScreen() {
   const router = useRouter();
@@ -20,6 +22,7 @@ export default function BookingPaymentScreen() {
   const { theme } = useTheme();
   const styles = createStyles(theme);
   const countdown = useCountdown(store.expiresAt);
+  const [paymentLoading, setPaymentLoading] = useState(false);
 
   const formatSlotTime = (iso: string) => {
     return new Date(iso).toLocaleTimeString("en-US", {
@@ -31,18 +34,31 @@ export default function BookingPaymentScreen() {
   };
 
   const handleOpenChapa = async () => {
-    if (!store.checkoutUrl) {
-      Alert.alert(
-        "Error",
-        "Payment URL not available. Please go back and try again.",
-      );
+    if (paymentLoading) return;
+    if (!store.bookingId) {
+      Alert.alert("Payment unavailable", "The booking could not be restored. Please check My Bookings.");
       return;
     }
 
+    setPaymentLoading(true);
     try {
-      await Linking.openURL(store.checkoutUrl);
-    } catch {
-      Alert.alert("Error", "Unable to open payment page. Please try again.");
+      let checkoutUrl = store.checkoutUrl;
+      if (!checkoutUrl || !store.txRef) {
+        const payment = await bookingService.initializePayment(
+          store.bookingId,
+          Platform.OS !== "web",
+        );
+        checkoutUrl = payment.checkoutUrl;
+        await store.updatePendingPayment({ txRef: payment.txRef, checkoutUrl });
+      }
+      await Linking.openURL(checkoutUrl);
+    } catch (error) {
+      Alert.alert(
+        "Payment unavailable",
+        error instanceof Error ? error.message : "Unable to open payment page. Please try again.",
+      );
+    } finally {
+      setPaymentLoading(false);
     }
   };
 
@@ -54,12 +70,12 @@ export default function BookingPaymentScreen() {
   const handleCancel = async () => {
     if (Platform.OS === "web") {
       const response = await window.confirm(
-        "Do you want to cancel this bookings?",
+        "Do you want to cancel this booking?",
       );
       if (response) {
-        store.clearPendingBooking();
-        router.replace("/(drawer)/(tabs)");
+        await cancelOnServer();
       }
+      return;
     }
     Alert.alert(
       "Cancel Booking?",
@@ -69,32 +85,46 @@ export default function BookingPaymentScreen() {
         {
           text: "Cancel Booking",
           style: "destructive",
-          onPress: async () => {
-            await store.clearPendingBooking();
-            router.replace("/(drawer)/(tabs)");
-          },
+          onPress: () => { void cancelOnServer(); },
         },
       ],
     );
+  };
+
+  const cancelOnServer = async () => {
+    if (!store.bookingId) {
+      Alert.alert("Unable to cancel", "The booking could not be restored. Check My Bookings for its status.");
+      return;
+    }
+    try {
+      await bookingService.cancel(store.bookingId);
+      await store.clearPendingBooking();
+      router.replace("/(drawer)/(tabs)");
+    } catch (error) {
+      Alert.alert(
+        "Unable to cancel booking",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
 
   if (countdown.isExpired) {
     return (
       <View style={styles.centered}>
         <Text style={styles.expiredIcon}>⏰</Text>
-        <Text style={styles.expiredTitle}>Booking Expired</Text>
+        <Text style={styles.expiredTitle}>Payment window passed</Text>
         <Text style={styles.expiredMessage}>
-          The 30-minute payment window has passed. The slot has been released.
+          The server will confirm whether the booking expired. Check payment status before starting another booking.
         </Text>
-        <TouchableOpacity
-          onPress={async () => {
-            await store.clearPendingBooking();
-            router.replace("/(drawer)/(tabs)");
-          }}
-          style={styles.primaryBtn}
-        >
-          <Text style={styles.primaryBtnText}>Back to Home</Text>
-        </TouchableOpacity>
+        {store.txRef ? (
+          <TouchableOpacity onPress={handleAlreadyPaid} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Check payment status</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity onPress={() => { void cancelOnServer(); }} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>Cancel booking and return home</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   }
@@ -105,7 +135,7 @@ export default function BookingPaymentScreen() {
         <Text style={styles.heading}>Complete Payment</Text>
         <Text style={styles.subheading}>
           Tap "Pay with Chapa" to open the payment page. Your booking is held
-          for you until the timer runs out.
+          while the server payment window is open.
         </Text>
 
         {/* Countdown Timer */}
@@ -147,8 +177,8 @@ export default function BookingPaymentScreen() {
         </View>
 
         {/* Pay with Chapa */}
-        <TouchableOpacity onPress={handleOpenChapa} style={styles.chapaBtn}>
-          <Text style={styles.chapaBtnText}>Pay with Chapa</Text>
+        <TouchableOpacity disabled={paymentLoading} onPress={handleOpenChapa} style={[styles.chapaBtn, paymentLoading && { opacity: 0.65 }]}>
+          <Text style={styles.chapaBtnText}>{paymentLoading ? "Preparing payment…" : "Pay with Chapa"}</Text>
           <Text style={styles.chapaBtnSub}>
             telebirr · CBE Birr · bank transfer · card
           </Text>
@@ -158,8 +188,9 @@ export default function BookingPaymentScreen() {
         <TouchableOpacity
           onPress={handleAlreadyPaid}
           style={styles.alreadyPaidBtn}
+          disabled={!store.txRef}
         >
-          <Text style={styles.alreadyPaidText}>I've already paid →</Text>
+          <Text style={[styles.alreadyPaidText, !store.txRef && { color: theme.subtle }]}>{store.txRef ? "I've already paid →" : "Payment link will be available after retrying"}</Text>
         </TouchableOpacity>
       </View>
 

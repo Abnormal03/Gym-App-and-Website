@@ -27,6 +27,8 @@ export default function TrainerListScreen() {
   const { theme, mode } = useTheme();
   const router = useRouter();
   const saveSupportChoice = useBookingStore((store) => store.saveSupportChoice);
+  const clearSupportChoice = useBookingStore((store) => store.clearSupportChoice);
+  const gymName = useBookingStore((store) => store.gymName);
   const gymId = useBookingStore((store) => store.gymId);
   const slotStart = useBookingStore((store) => store.slotStart);
   const durationHours = useBookingStore((store) => store.durationHours);
@@ -64,6 +66,7 @@ export default function TrainerListScreen() {
   >(null);
   const [sort, setSort] = useState("Highest Rated");
   const [selectedPkgId, setSelectedPkgId] = useState<number>();
+  const [randomSelected, setRandomSelected] = useState(false);
 
   const [state, setState] = useState<states>("Select Trainer");
   const sortedTrainers = useMemo(() => {
@@ -105,6 +108,18 @@ export default function TrainerListScreen() {
   };
 
   const handleContinue = async () => {
+    if (randomSelected) {
+      try {
+        await clearSupportChoice();
+        router.push("/booking/customize/nutrition-advisor");
+      } catch (error) {
+        Alert.alert(
+          "Unable to save trainer choice",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      return;
+    }
     const trainer = trainers.find((item) => item.id === selectedId);
     const selectedPackage = trainerPackages?.find(
       (item) => item.id === selectedPkgId,
@@ -138,12 +153,17 @@ export default function TrainerListScreen() {
           showsVerticalScrollIndicator={false}
         >
           <ScreenHeader
-            title="Customize Session"
-            onAccountPress={() => router.replace("/(drawer)/(tabs)/profile")}
+            title="Customize session"
+            subtitle={gymName ?? "Selected gym"}
+            hideAccountButton
+            boxedBackButton
           />
-          <Text style={[styles.title, { color: theme.foreground }]}>
-            Available Trainers
-          </Text>
+          <View style={styles.intro}>
+            <Text style={[styles.title, { color: theme.foreground }]}>Personal trainer</Text>
+            <Text style={[styles.description, { color: theme.muted }]}>
+              Pick a trainer, or let us match you.
+            </Text>
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -159,18 +179,19 @@ export default function TrainerListScreen() {
                   accessibilityState={{ selected: active }}
                   style={[
                     styles.filter,
-                    { backgroundColor: active ? "#B7C8FF" : theme.card },
+                    {
+                      backgroundColor: active ? theme.primary : theme.card,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.filterText,
-                      { color: active ? "#173C9D" : theme.foreground },
+                      { color: active ? "#FFFFFF" : theme.foreground },
                     ]}
                   >
-                    {active ? "☆  " : ""}
                     {item}
-                    {active ? "  ★" : ""}
                   </Text>
                 </Pressable>
               );
@@ -188,6 +209,37 @@ export default function TrainerListScreen() {
             </Text>
           ) : (
             <View style={styles.list}>
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel="Random match. We assign the best available trainer for your time slot."
+                accessibilityState={{ selected: randomSelected }}
+                onPress={() => {
+                  setRandomSelected(true);
+                  setSelectedId(undefined);
+                  setSelectedPkgId(undefined);
+                  setTrainerPackages([]);
+                  setState("Continue");
+                }}
+                style={[
+                  styles.randomCard,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: randomSelected ? theme.primary : theme.muted,
+                  },
+                  !randomSelected && styles.randomCardUnselected,
+                ]}
+              >
+                <View style={[styles.randomIcon, { backgroundColor: mode === "dark" ? "#263553" : "#E8EEFF" }]}>
+                  <MaterialIcons name="shuffle" size={28} color={theme.primary} />
+                </View>
+                <View style={styles.trainerCopy}>
+                  <Text style={[styles.name, { color: theme.foreground }]}>Random match</Text>
+                  <Text style={[styles.specialty, { color: theme.muted }]}>
+                    We assign the best available trainer for your time slot.
+                  </Text>
+                </View>
+                <SelectionMark selected={randomSelected} theme={theme} />
+              </Pressable>
               {sortedTrainers.map((trainer) => {
                 const selected = trainer.id === selectedId;
                 return (
@@ -196,13 +248,14 @@ export default function TrainerListScreen() {
                     style={[
                       styles.trainerCard,
                       {
-                        backgroundColor: selected ? theme.card : theme.input,
-                        borderColor: selected ? "#B7C8FF" : "transparent",
+                        backgroundColor: theme.card,
+                        borderColor: selected ? theme.primary : theme.border,
                       },
                     ]}
                   >
                     <Pressable
                       onPress={() => {
+                        setRandomSelected(false);
                         setState("Select Package");
                         setSelectedId(trainer.id);
                         pkgs(trainer.id);
@@ -214,10 +267,7 @@ export default function TrainerListScreen() {
                     >
                       <View style={styles.photoWrap}>
                         {trainer.profilePhotoAsset ? (
-                          <Image
-                            source={trainer.profilePhotoAsset}
-                            style={styles.photo}
-                          />
+                          <Image source={trainer.profilePhotoAsset} style={styles.photo} />
                         ) : trainer.profilePhotoUrl ? (
                           <Image
                             source={{ uri: trainer.profilePhotoUrl }}
@@ -231,7 +281,7 @@ export default function TrainerListScreen() {
                               { backgroundColor: theme.border },
                             ]}
                           >
-                            <Text style={{ color: theme.muted }}>
+                            <Text style={{ color: theme.primary, fontSize: 20, fontWeight: "600" }}>
                               {trainer.name.charAt(0)}
                             </Text>
                           </View>
@@ -253,17 +303,13 @@ export default function TrainerListScreen() {
                           </Text>
                         )} */}
                         </View>
-                        <Text style={[styles.meta, { color: theme.success }]}>
-                          ★ {trainer.rating.toFixed(2)}
-                        </Text>
                         <Text
                           style={[styles.specialty, { color: theme.muted }]}
                         >
-                          {trainer.experienceYears === null
-                            ? "Experience not provided"
-                            : `${trainer.experienceYears} yrs exp`}
-                          {" • "}
                           {trainer.specialization ?? "General trainer"}
+                        </Text>
+                        <Text style={[styles.meta, { color: theme.muted }]}>
+                          ☆ {trainer.rating.toFixed(2)} · {trainer.experienceYears === null ? "Experience not listed" : `${trainer.experienceYears} yrs experience`}
                         </Text>
                       </View>
                       <View
@@ -272,7 +318,8 @@ export default function TrainerListScreen() {
                           {
                             backgroundColor: selected
                               ? theme.primary
-                              : theme.border,
+                              : "transparent",
+                            borderColor: selected ? theme.primary : theme.border,
                           },
                         ]}
                       >
@@ -384,10 +431,10 @@ export default function TrainerListScreen() {
             </View>
           )}
         </ScrollView>
-        <View style={[styles.bottom, { backgroundColor: theme.background }]}>
+        <View style={[styles.bottom, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
           <Button
             mode={mode}
-            title={state.toUpperCase()}
+            title={randomSelected ? "Match me with a trainer" : state}
             onPress={handleContinue}
             style={styles.button}
             textStyle={{ fontWeight: "500" }}
@@ -396,6 +443,22 @@ export default function TrainerListScreen() {
         </View>
       </View>
     </SafeAreaView>
+  );
+}
+
+function SelectionMark({ selected, theme }: { selected: boolean; theme: any }) {
+  return (
+    <View
+      style={[
+        styles.radio,
+        {
+          backgroundColor: selected ? theme.primary : "transparent",
+          borderColor: selected ? theme.primary : theme.border,
+        },
+      ]}
+    >
+      {selected ? <Text style={styles.check}>✓</Text> : null}
+    </View>
   );
 }
 
@@ -443,40 +506,53 @@ const styles = StyleSheet.create({
   packagePrice: { fontSize: 15, fontWeight: "700" },
   progress: { height: 5 },
   progressFill: { width: "55%", height: 5, backgroundColor: "#00D99A" },
-  title: {
-    marginHorizontal: 20,
-    marginTop: 22,
-    marginBottom: 12,
-    fontSize: 20,
-    fontWeight: "700",
-  },
-  filters: { paddingHorizontal: 15, gap: 10, paddingBottom: 24 },
+  intro: { marginHorizontal: 20, marginTop: 20, marginBottom: 14 },
+  title: { fontSize: 25, fontWeight: "700", marginBottom: 5 },
+  description: { fontSize: 15, lineHeight: 21 },
+  filters: { paddingHorizontal: 20, gap: 8, paddingBottom: 20 },
   filter: {
-    borderRadius: 11,
-    paddingHorizontal: 5,
-    paddingVertical: 8,
-    minWidth: 150,
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 38,
+    justifyContent: "center",
   },
   filterText: {
-    fontFamily: "monospace",
     fontSize: 13,
-    letterSpacing: 1,
-    fontWeight: "700",
+    fontWeight: "500",
     textAlign: "center",
   },
-  list: { paddingHorizontal: 20 },
+  list: { paddingHorizontal: 20, gap: 12 },
+  randomCard: {
+    minHeight: 90,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  randomCardUnselected: { borderStyle: "dashed" },
+  randomIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   trainerCard: {
-    minHeight: 150,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 20,
-    gap: 5,
+    minHeight: 104,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    gap: 8,
     width: "100%",
   },
   trainerSelectRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
   },
   viewProfileButton: {
     alignSelf: "flex-end",
@@ -492,10 +568,10 @@ const styles = StyleSheet.create({
   },
   photoWrap: { position: "relative" },
   photo: {
-    width: 88,
-    height: 88,
-    borderRadius: "50%",
-    backgroundColor: "#303744",
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#E6ECFF",
   },
   photoPlaceholder: { alignItems: "center", justifyContent: "center" },
   online: {
@@ -510,16 +586,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     fontWeight: "800",
   },
-  trainerCopy: { flex: 1, gap: 6 },
+  trainerCopy: { flex: 1, gap: 4 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  name: { fontSize: 18, fontWeight: "700" },
+  name: { fontSize: 17, fontWeight: "600" },
   verified: { fontSize: 17 },
-  meta: { fontFamily: "monospace", fontSize: 13, letterSpacing: 1 },
-  specialty: { fontSize: 13 },
+  meta: { fontSize: 13 },
+  specialty: { fontSize: 14 },
   radio: {
-    width: 20,
-    height: 20,
-    borderRadius: 18,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    borderColor: "#DFE5EF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -529,9 +607,11 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 40,
-    paddingTop: 18,
-    paddingBottom: 20,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+    borderTopWidth: 1,
+    borderTopColor: "#DFE5EF",
   },
-  button: { minHeight: 50, borderRadius: 20 },
+  button: { minHeight: 64, borderRadius: 18 },
 });

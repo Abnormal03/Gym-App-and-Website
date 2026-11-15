@@ -16,6 +16,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../hooks/useTheme";
 import { useConversations } from "../../hooks/useConversations";
+import { TabPageHeader } from "../common/TabPageHeader";
 import { ChatConversation, EligibleChatContact } from "../../types/chat.types";
 
 type InboxFilter = "all" | "unread";
@@ -96,8 +97,9 @@ export default function ChatsScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: theme.background }]}>
       <View style={styles.viewport}>
+        <TabPageHeader title="Chats" subtitle="Your conversations" />
         <View
           style={[
             styles.searchBox,
@@ -300,7 +302,7 @@ export default function ChatsScreen() {
         accessibilityRole="button"
         accessibilityLabel={`${conversation.contact.name}, ${conversation.unreadCount} unread messages`}
         onPress={onPress}
-        style={[styles.conversationRow, { borderBottomColor: theme.border }]}
+          style={[styles.conversationRow, { backgroundColor: theme.card, borderColor: theme.border }]}
       >
         <Avatar contact={conversation.contact} />
         <View style={styles.rowCopy}>
@@ -484,7 +486,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     marginHorizontal: 16,
     marginBottom: 12,
-    marginTop: Platform.OS === "web" ? 10 : -10,
+    marginTop: 8,
     paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
@@ -532,8 +534,11 @@ const styles = StyleSheet.create({
   },
   conversationRow: {
     minHeight: 82,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
+    borderRadius: 16,
     paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginBottom: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

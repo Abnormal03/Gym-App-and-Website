@@ -6,7 +6,6 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
-  Linking,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState, useEffect, useRef } from "react";
@@ -40,6 +39,7 @@ export default function ConfirmationScreen() {
   const countdown = useCountdown(store.expiresAt);
 
   const [status, setStatus] = useState<PaymentStatus>("pending");
+  const [needsManualRefund, setNeedsManualRefund] = useState(false);
   const [result, setResult] = useState<VerifyPaymentResult | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingState | null>(
     null,
@@ -63,18 +63,29 @@ export default function ConfirmationScreen() {
       const response = await bookingService.verifyPayment(tx_ref);
       const raw = response.result;
       setResult(raw);
+      setNeedsManualRefund(Boolean(raw.needsManualRefund));
 
-      const resolved = resolvePaymentStatus(raw, countdown.isExpired);
+      const resolved = resolvePaymentStatus(raw);
       setStatus(resolved);
 
       // Stop polling once we have a final answer
       if (resolved !== "pending") {
         stopPolling();
         if (resolved === "success") {
-          const confirmedStore = { ...store };
+          const confirmedStore = {
+            ...store,
+            totalAmount: raw.paymentAmount == null
+              ? store.totalAmount
+              : Number(raw.paymentAmount),
+          };
           setConfirmedBooking(confirmedStore);
         }
-        if (resolved === "success" && memberId && store.bookingId) {
+        if (
+          resolved === "success" &&
+          !raw.needsManualRefund &&
+          memberId &&
+          store.bookingId
+        ) {
           const offlineBooking: MyBooking = {
             id: store.bookingId,
             gymId: store.gymId ?? 0,
@@ -106,7 +117,7 @@ export default function ConfirmationScreen() {
             () => undefined,
           );
         }
-        await store.clearPendingBooking();
+        if (resolved === "success") await store.clearPendingBooking();
       }
     } catch (err) {
       setError(
@@ -158,6 +169,7 @@ export default function ConfirmationScreen() {
         router={router}
         styles={styles}
         theme={theme}
+        needsManualRefund={needsManualRefund}
       />
     );
   }
@@ -170,10 +182,15 @@ export default function ConfirmationScreen() {
     <FailedState
       error={error}
       onRetry={async () => {
-        if (store.checkoutUrl) {
-          await Linking.openURL(store.checkoutUrl);
-          setStatus("pending");
-          intervalRef.current = setInterval(verify, POLL_INTERVAL_MS);
+        if (store.bookingId) {
+          try {
+            const payment = await bookingService.initializePayment(store.bookingId);
+            await store.updatePendingPayment({ txRef: payment.txRef, checkoutUrl: payment.checkoutUrl });
+            stopPolling();
+            router.replace("/booking/payment");
+          } catch (retryError) {
+            setError(retryError instanceof Error ? retryError.message : String(retryError));
+          }
         }
       }}
       onHome={async () => {
@@ -236,11 +253,13 @@ const SuccessState = ({
   router,
   styles,
   theme,
+  needsManualRefund,
 }: {
   store: BookingState;
   router: ReturnType<typeof useRouter>;
   styles: ConfirmationStyles;
   theme: ThemePalette;
+  needsManualRefund: boolean;
 }) => {
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleTimeString("en-US", {
@@ -264,15 +283,16 @@ const SuccessState = ({
           <View style={styles.successIconCircle}>
             <Text style={styles.successIcon}>✓</Text>
           </View>
-          <Text style={styles.successTitle}>Booking Confirmed!</Text>
+          <Text style={styles.successTitle}>{needsManualRefund ? "Payment received" : "Booking Confirmed!"}</Text>
         </View>
         <Text style={styles.successMessage}>
-          Your secure check-in QR becomes available 30 minutes before your
-          booking and refreshes automatically.
+          {needsManualRefund
+            ? "The booking could not be honored. Your payment is under manual refund review."
+            : "Your secure check-in QR becomes available 30 minutes before your booking and refreshes automatically."}
         </Text>
       </View>
 
-      {store.gymId && store.slotStart && store.slotEnd ? (
+      {!needsManualRefund && store.gymId && store.slotStart && store.slotEnd ? (
         <MemberPassQr
           gymId={store.gymId}
           slotStart={store.slotStart}
@@ -321,10 +341,18 @@ const SuccessState = ({
         />
         <DetailRow
           label="Amount Paid"
-          value={`ETB ${(store.totalAmount ?? store.packagePrice)?.toFixed(2) ?? "0.00"}`}
+          value={store.totalAmount != null && store.totalAmount > 0
+            ? `ETB ${store.totalAmount.toFixed(2)}`
+            : "Amount unavailable"}
           theme={theme}
         />
       </View>
+
+      {needsManualRefund ? (
+        <View style={styles.refundReviewNotice}>
+          <Text style={styles.refundReviewText}>Refund under review. The amount below is the amount recorded as paid.</Text>
+        </View>
+      ) : null}
 
       <TouchableOpacity
         onPress={() => router.replace("/(drawer)/(tabs)/bookings")}
@@ -468,6 +496,15 @@ const createStyles = (theme: ThemePalette) =>
     countdownText: { fontSize: 16, fontWeight: "600", color: theme.muted },
     countdownTextUrgent: { color: theme.error },
     checkingNote: { fontSize: 12, color: theme.subtle },
+    refundReviewNotice: {
+      width: "100%",
+      borderRadius: 12,
+      padding: 14,
+      backgroundColor: theme.input,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    refundReviewText: { color: theme.muted, lineHeight: 20 },
 
     successHeader: { alignItems: "center", marginBottom: 28, width: "100%" },
     successIconCircle: {

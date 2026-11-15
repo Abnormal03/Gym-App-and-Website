@@ -20,6 +20,7 @@ import { useSessions } from "../../src/hooks/useSessions";
 import { useTheme } from "../../src/hooks/useTheme";
 import { ProviderSession } from "../../src/types/session.types";
 import { SkeletonCards } from "../../src/components/gym/SkeletonLoading";
+import { MaterialIcons } from "@expo/vector-icons";
 
 export default function SessionsScreen() {
   const { theme, mode } = useTheme();
@@ -39,7 +40,7 @@ export default function SessionsScreen() {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [reviewedIds, setReviewedIds] = useState<number[]>([]);
-  const [statusFilter, setStatusFilter] = useState<"SCHEDULED" | "COMPLETED" | "CANCELLED">("SCHEDULED");
+  const [statusFilter, setStatusFilter] = useState<"SCHEDULED" | "COMPLETED" | "CANCELLED">("COMPLETED");
   const sortedSessions = useMemo(
     () =>
       [...sessions].sort(
@@ -48,6 +49,8 @@ export default function SessionsScreen() {
       ).filter((session) => session.status === statusFilter),
     [sessions, statusFilter],
   );
+  const scheduledCount = sessions.filter((session) => session.status === "SCHEDULED").length;
+  const completedCount = sessions.filter((session) => session.status === "COMPLETED").length;
 
   const handleSubmitReview = async () => {
     if (!reviewSession) return;
@@ -62,9 +65,9 @@ export default function SessionsScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+    <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: theme.background }]}>
       <View style={styles.screen}>
-        <ScreenHeader title="My Sessions" />
+        <ScreenHeader title="My sessions" boxedBackButton />
         <View style={styles.filterRow}>
         {(["SCHEDULED", "COMPLETED", "CANCELLED"] as const).map((status) => {
             const selected = statusFilter === status;
@@ -76,8 +79,8 @@ export default function SessionsScreen() {
                 onPress={() => setStatusFilter(status)}
                 style={[styles.filterChip, { borderColor: selected ? theme.primary : theme.border, backgroundColor: selected ? theme.primary : theme.card }]}
               >
-                <Text style={{ color: selected ? theme.foreground : theme.muted, fontWeight: "700" }}>
-                  {status === "SCHEDULED" ? "Scheduled" : status === "COMPLETED" ? "Completed" : "Canceled"}
+                <Text style={{ color: selected ? "#FFFFFF" : theme.foreground, fontWeight: "500", fontSize: 13 }}>
+                  {status === "SCHEDULED" ? `Scheduled ${scheduledCount}` : status === "COMPLETED" ? `Completed ${completedCount}` : "Canceled"}
                 </Text>
               </TouchableOpacity>
             );
@@ -106,40 +109,57 @@ export default function SessionsScreen() {
               </Text>
             }
             ListHeaderComponent={error ? <Text style={{ color: theme.muted, paddingBottom: 4 }}>Showing saved sessions. Reconnect to refresh.</Text> : null}
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
               const canReview =
                 item.status === "COMPLETED" &&
                 !item.review && !reviewedIds.includes(item.id);
+              const previousItem = sortedSessions[index - 1];
+              const showDate = !previousItem || formatDate(previousItem.startsAt) !== formatDate(item.startsAt);
+              const reviewed = Boolean(item.review || reviewedIds.includes(item.id));
+              const reviewRating = item.review?.rating ?? 5;
               return (
-                <View
-                  style={[
-                    styles.card,
-                    { backgroundColor: theme.card, borderColor: theme.border },
-                  ]}
-                >
-                  <Text style={[styles.provider, { color: theme.foreground }]}>
-                    {item.provider?.name ?? "Provider session"}
-                  </Text>
-                  <Text style={{ color: theme.muted }}>
-                    {item.booking?.gym.name ?? "Gym"}
-                    {item.booking?.package.name
-                      ? ` · ${item.booking.package.name}`
-                      : ""}
-                  </Text>
-                  <Text style={{ color: theme.muted }}>
-                    {formatDate(item.startsAt)} · {formatTime(item.startsAt)}–
-                    {formatTime(item.endsAt)}
-                  </Text>
-                  <Text style={{ color: theme.primary }}>{item.status}</Text>
+                <View style={styles.itemGroup}>
+                  {showDate && <Text style={styles.dateHeading}>{formatDate(item.startsAt).toUpperCase()}</Text>}
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: theme.card, borderColor: theme.border },
+                    ]}
+                  >
+                  <View style={styles.sessionMain}>
+                    <View style={[styles.avatar, { backgroundColor: `${theme.primary}18` }]}>
+                      <Text style={[styles.avatarText, { color: theme.primary }]}>{initials(item.provider?.name)}</Text>
+                    </View>
+                    <View style={styles.sessionInfo}>
+                      <View style={styles.nameAndStatus}>
+                        <Text style={[styles.provider, { color: theme.foreground }]} numberOfLines={1}>{item.provider?.name ?? "Provider session"}</Text>
+                        <Text style={[styles.statusPill, { color: item.status === "SCHEDULED" ? theme.primary : theme.muted, backgroundColor: item.status === "SCHEDULED" ? `${theme.primary}18` : theme.input }]}>{item.status === "SCHEDULED" ? "Scheduled" : item.status === "COMPLETED" ? "Completed" : "Canceled"}</Text>
+                      </View>
+                      <Text style={[styles.context, { color: theme.muted }]}>{item.booking?.gym.name ?? "Gym"} · {item.booking?.package.name ?? "Session"}</Text>
+                    </View>
+                  </View>
+                  <View style={styles.timeRow}>
+                    <MaterialIcons name="schedule" size={21} color={theme.muted} />
+                    <Text style={[styles.timeText, { color: theme.muted }]}>{formatTime(item.startsAt)} – {formatTime(item.endsAt)}</Text>
+                  </View>
                   {canReview ? (
                     <Button
                       mode={mode}
                       title="Leave a rating"
                       onPress={() => setReviewSession(item)}
                     />
-                  ) : item.review ? (
-                    <Text style={{ color: theme.success, fontWeight: "700" }}>Reviewed · {item.review.rating} / 5</Text>
+                  ) : reviewed ? (
+                    <View style={[styles.reviewSummary, { borderTopColor: theme.border }]}>
+                      <View style={styles.reviewStars}>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <MaterialIcons key={star} name={star <= reviewRating ? "star" : "star-border"} size={16} color="#B7791F" />
+                        ))}
+                      </View>
+                      <Text style={[styles.reviewScore, { color: theme.foreground }]}>{reviewRating} / 5</Text>
+                      <Text style={[styles.reviewedLabel, { color: theme.muted }]}>Reviewed</Text>
+                    </View>
                   ) : null}
+                  </View>
                 </View>
               );
             }}
@@ -247,19 +267,36 @@ const formatTime = (iso: string) =>
     timeZone: "Africa/Addis_Ababa",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hour12: true,
   });
+
+const initials = (name?: string) => name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   screen: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
   centered: { flex: 1, justifyContent: "center", alignItems: "center", gap: 16, padding: 24 },
-  list: { padding: 16, gap: 12, flexGrow: 1 },
-  filterRow: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 12 },
-  filterChip: { borderWidth: 1, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10 },
+  list: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32, gap: 16, flexGrow: 1 },
+  itemGroup: { gap: 10 },
+  filterRow: { flexDirection: "row", gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 },
+  filterChip: { borderWidth: 1, borderRadius: 28, paddingHorizontal: 14, paddingVertical: 11 },
   empty: { textAlign: "center", marginTop: 80, lineHeight: 22 },
-  card: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 8 },
-  provider: { fontSize: 17, fontWeight: "700" },
+  card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 },
+  dateHeading: { color: "#647084", fontSize: 13, fontWeight: "700", letterSpacing: 1 },
+  sessionMain: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  avatarText: { fontSize: 14, fontWeight: "700" },
+  sessionInfo: { flex: 1, gap: 4 },
+  nameAndStatus: { flexDirection: "row", alignItems: "center", gap: 6 },
+  provider: { flex: 1, fontSize: 16, fontWeight: "600" },
+  statusPill: { overflow: "hidden", borderRadius: 13, paddingHorizontal: 10, paddingVertical: 5, fontSize: 11, fontWeight: "600" },
+  context: { fontSize: 13, lineHeight: 18 },
+  timeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  timeText: { fontSize: 13 },
+  reviewSummary: { flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, paddingTop: 10, marginTop: 2 },
+  reviewStars: { flexDirection: "row", gap: 1 },
+  reviewScore: { fontSize: 13, fontWeight: "600" },
+  reviewedLabel: { fontSize: 13 },
   actionError: { margin: 16 },
   modalBackdrop: {
     flex: 1,

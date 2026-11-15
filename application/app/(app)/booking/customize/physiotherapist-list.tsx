@@ -24,7 +24,9 @@ import { SkeletonCards } from "../../../../src/components/gym/SkeletonLoading";
 export default function PhysiotherapistList() {
   const { theme, mode } = useTheme();
   const router = useRouter();
+  const gymName = useBookingStore((state) => state.gymName);
   const saveSupportChoice = useBookingStore((state) => state.saveSupportChoice);
+  const clearSupportChoice = useBookingStore((state) => state.clearSupportChoice);
   const gymId = useBookingStore((state) => state.gymId);
   const slotStart = useBookingStore((state) => state.slotStart);
   const durationHours = useBookingStore((state) => state.durationHours);
@@ -56,10 +58,11 @@ export default function PhysiotherapistList() {
   const [loadingPackages, setLoadingPackages] = useState(false);
   const [selectedPackageId, setSelectedPackageId] = useState<number>();
   const [sort, setSort] = useState("Highest Rated");
+  const [randomSelected, setRandomSelected] = useState(false);
 
   const latestPackageRequest = useRef<number | null>(null);
   const sortedProviders = [...physiotherapists].sort((a, b) => {
-    if (sort === "Most Experience") {
+    if (sort === "Most Experienced") {
       return (b.experienceYears ?? 0) - (a.experienceYears ?? 0);
     }
     if (sort === "Specialty") {
@@ -91,6 +94,18 @@ export default function PhysiotherapistList() {
   };
 
   const handleContinue = async () => {
+    if (randomSelected) {
+      try {
+        await clearSupportChoice();
+        router.push("/booking/customize/nutrition-advisor");
+      } catch (error) {
+        Alert.alert(
+          "Unable to save physiotherapist choice",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      return;
+    }
     const physiotherapist = physiotherapists.find(
       (provider) => provider.id === selectedId,
     );
@@ -125,25 +140,33 @@ export default function PhysiotherapistList() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <ScreenHeader title="Customize Session" />
-          <Text style={[styles.heading, { color: theme.foreground }]}>
-            Physiotherapist Profiles
-          </Text>
+          <ScreenHeader
+            title="Customize session"
+            subtitle={gymName ?? "Selected gym"}
+            hideAccountButton
+            boxedBackButton
+          />
+          <View style={styles.intro}>
+            <Text style={[styles.heading, { color: theme.foreground }]}>Physiotherapist</Text>
+            <Text style={[styles.description, { color: theme.muted }]}>
+              Pick a physiotherapist, or let us match you.
+            </Text>
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chips}
           >
             <Chip
-              label="☆ ★ Highest Rated ★"
+              label="Highest rated"
               active={sort === "Highest Rated"}
               onPress={() => setSort("Highest Rated")}
               theme={theme}
             />
             <Chip
-              label="Most Experienced"
-              active={sort === "Most Experience"}
-              onPress={() => setSort("Most Experience")}
+              label="Most experienced"
+              active={sort === "Most Experienced"}
+              onPress={() => setSort("Most Experienced")}
               theme={theme}
             />
             <Chip
@@ -165,6 +188,36 @@ export default function PhysiotherapistList() {
             </Text>
           ) : (
             <View style={styles.providerList}>
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel="Random match. We assign the best available physiotherapist for your time slot."
+                accessibilityState={{ selected: randomSelected }}
+                onPress={() => {
+                  setRandomSelected(true);
+                  setSelectedId(undefined);
+                  setSelectedPackageId(undefined);
+                  setProviderPackages([]);
+                }}
+                style={[
+                  styles.randomCard,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: randomSelected ? theme.primary : theme.muted,
+                  },
+                  !randomSelected && styles.randomCardUnselected,
+                ]}
+              >
+                <View style={[styles.randomIcon, { backgroundColor: mode === "dark" ? "#263553" : "#E8EEFF" }]}>
+                  <MaterialIcons name="shuffle" size={28} color={theme.primary} />
+                </View>
+                <View style={styles.providerCopy}>
+                  <Text style={[styles.providerName, { color: theme.foreground }]}>Random match</Text>
+                  <Text style={[styles.experience, { color: theme.muted }]}>
+                    We assign the best available physiotherapist for your time slot.
+                  </Text>
+                </View>
+                <SelectionMark selected={randomSelected} theme={theme} />
+              </Pressable>
               {sortedProviders.map((provider) => {
                 const selected = selectedId === provider.id;
                 return (
@@ -173,8 +226,8 @@ export default function PhysiotherapistList() {
                     style={[
                       styles.providerCard,
                       {
-                        backgroundColor: selected ? theme.card : theme.input,
-                        borderColor: selected ? theme.primary : "transparent",
+                        backgroundColor: theme.card,
+                        borderColor: selected ? theme.primary : theme.border,
                       },
                     ]}
                   >
@@ -183,6 +236,7 @@ export default function PhysiotherapistList() {
                       accessibilityLabel={`Select ${provider.name}`}
                       accessibilityState={{ selected }}
                       onPress={() => {
+                        setRandomSelected(false);
                         setSelectedId(provider.id);
                         void loadPackages(provider.id);
                       }}
@@ -200,7 +254,7 @@ export default function PhysiotherapistList() {
                             { backgroundColor: theme.border },
                           ]}
                         >
-                          <Text style={styles.photoText}>
+                          <Text style={[styles.photoText, { color: theme.primary }]}>
                             {provider.name.charAt(0)}
                           </Text>
                         </View>
@@ -217,19 +271,15 @@ export default function PhysiotherapistList() {
                             <Text style={{ color: theme.primary }}>◆</Text>
                           )}
                         </Text>
-                        <Text style={[styles.rating, { color: theme.success }]}>
-                          ★ {provider.rating.toFixed(2)}
-                        </Text>
                         <Text
-                          numberOfLines={1}
                           style={[styles.experience, { color: theme.muted }]}
                         >
-                          {provider.experienceYears === null
-                            ? "Experience not provided"
-                            : `${provider.experienceYears} yrs exp`}
-                          {" · "}
                           {provider.specialization ?? "General physiotherapist"}
                         </Text>
+                        <Text style={[styles.rating, { color: theme.muted }]}>
+                          ☆ {provider.rating.toFixed(2)} · {provider.experienceYears === null ? "Experience not listed" : `${provider.experienceYears} yrs experience`}
+                        </Text>
+                        {/* Keep the experience and specialization data visible when long. */}
                       </View>
                       <View
                         style={[
@@ -238,7 +288,7 @@ export default function PhysiotherapistList() {
                             backgroundColor: selected
                               ? theme.primary
                               : "transparent",
-                            borderColor: selected ? theme.primary : theme.muted,
+                            borderColor: selected ? theme.primary : theme.border,
                           },
                         ]}
                       >
@@ -342,12 +392,12 @@ export default function PhysiotherapistList() {
             </View>
           )}
         </ScrollView>
-        <View style={[styles.bottom, { backgroundColor: theme.background }]}>
+        <View style={[styles.bottom, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
           <Button
             mode={mode}
-            title="CONTINUE"
             onPress={handleContinue}
-            disabled={!selectedId || !selectedPackageId || loadingPackages}
+            title={randomSelected ? "Match me with a physiotherapist" : selectedId ? "Continue" : "Select physiotherapist"}
+            disabled={(!randomSelected && (!selectedId || !selectedPackageId)) || loadingPackages}
             textStyle={{ fontWeight: "500" }}
             style={styles.button}
           />
@@ -363,7 +413,10 @@ function Chip({ label, active, onPress, theme }: any) {
       onPress={onPress}
       style={[
         styles.chip,
-        { backgroundColor: active ? theme.primary : theme.card },
+        {
+          backgroundColor: active ? theme.primary : theme.card,
+          borderColor: active ? theme.primary : theme.border,
+        },
       ]}
     >
       <Text
@@ -375,36 +428,73 @@ function Chip({ label, active, onPress, theme }: any) {
   );
 }
 
+function SelectionMark({ selected, theme }: { selected: boolean; theme: any }) {
+  return (
+    <View
+      style={[
+        styles.radio,
+        {
+          backgroundColor: selected ? theme.primary : "transparent",
+          borderColor: selected ? theme.primary : theme.border,
+        },
+      ]}
+    >
+      {selected ? <Text style={styles.check}>✓</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   screen: { flex: 1, width: "100%", maxWidth: 540, alignSelf: "center" },
-  content: { paddingBottom: 170 },
+  content: { paddingBottom: 150 },
   summary: { margin: 18, padding: 18, borderRadius: 16, position: "relative" },
   summaryTitle: { fontFamily: "monospace", fontSize: 16, fontWeight: "700" },
   summaryTime: { marginTop: 5, fontSize: 17 },
   summaryCheck: { position: "absolute", right: 16, top: 20, fontSize: 22 },
-  heading: {
-    paddingHorizontal: 20,
-    marginTop: 15,
-    fontSize: 20,
-    fontWeight: "700",
+  intro: { marginHorizontal: 20, marginTop: 20, marginBottom: 14 },
+  heading: { fontSize: 25, fontWeight: "700", marginBottom: 5 },
+  description: { fontSize: 15, lineHeight: 21 },
+  chips: { gap: 8, paddingHorizontal: 20, paddingBottom: 18 },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 22,
+    borderWidth: 1,
+    minHeight: 38,
+    justifyContent: "center",
   },
-  chips: { gap: 12, paddingHorizontal: 15, paddingVertical: 22 },
-  chip: { paddingHorizontal: 18, paddingVertical: 13, borderRadius: 11 },
-  chipText: { fontSize: 11, fontWeight: "600" },
-  providerList: { gap: 18, paddingHorizontal: 15 },
+  chipText: { fontSize: 13, fontWeight: "500" },
+  providerList: { gap: 12, paddingHorizontal: 20 },
+  randomCard: {
+    minHeight: 90,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  randomCardUnselected: { borderStyle: "dashed" },
+  randomIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   providerCard: {
-    minHeight: 150,
-    borderRadius: 16,
-    borderWidth: 2,
-    padding: 10,
-    gap: 12,
+    minHeight: 104,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    gap: 8,
     width: "100%",
   },
   providerSelectRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
+    gap: 12,
   },
   viewProfileButton: {
     alignSelf: "flex-end",
@@ -419,21 +509,21 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   photo: {
-    width: 108,
-    height: 108,
-    borderRadius: "50%",
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: "center",
     justifyContent: "center",
   },
-  photoText: { color: "#fff", fontWeight: "800", fontSize: 24 },
-  providerCopy: { flex: 1, gap: 8 },
-  providerName: { fontSize: 15, fontWeight: "700" },
-  rating: { fontFamily: "monospace", fontSize: 13 },
-  experience: { fontSize: 13 },
+  photoText: { fontWeight: "700", fontSize: 20 },
+  providerCopy: { flex: 1, gap: 4 },
+  providerName: { fontSize: 17, fontWeight: "600" },
+  rating: { fontSize: 13 },
+  experience: { fontSize: 14, lineHeight: 19 },
   radio: {
-    width: 25,
-    height: 25,
-    borderRadius: 18,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
@@ -464,6 +554,15 @@ const styles = StyleSheet.create({
   packageName: { fontSize: 16, fontWeight: "700" },
   packageDetail: { fontSize: 13 },
   price: { fontSize: 15, fontWeight: "800" },
-  bottom: { position: "absolute", bottom: 0, left: 0, right: 0, padding: 18 },
-  button: { minHeight: 64, fontSize: 16, fontWeight: "600" },
+  bottom: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+    borderTopWidth: 1,
+  },
+  button: { minHeight: 64, borderRadius: 18 },
 });

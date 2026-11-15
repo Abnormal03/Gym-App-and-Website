@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
 import { useKeepAwake } from "expo-keep-awake";
 import {
@@ -142,6 +143,14 @@ export function MemberPassQr({ gymId, slotStart, slotEnd, theme }: Props) {
         Check-in QR code
       </Text>
       {loading ? <ActivityIndicator color={theme.primary} /> : null}
+      {!loading && isTooEarly ? (
+        <View style={styles.lockedQr}>
+          <View style={styles.lockedCode}>
+            <QRCode value="locked-preview-not-valid-for-check-in" size={220} backgroundColor="#FFFFFF" color="#D1D5DB" />
+          </View>
+          <View style={styles.lockBadge}><MaterialIcons name="lock-outline" size={27} color={theme.primary} /></View>
+        </View>
+      ) : null}
       {!loading && !bookingWindowEnded && !isTooEarly && pass?.state === "READY" ? (
         <View style={styles.qr}>
           <QRCode value={pass.qrToken} size={220} backgroundColor="#FFFFFF" />
@@ -196,6 +205,9 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 17, fontWeight: "700" },
   qr: { backgroundColor: "#FFFFFF", borderRadius: 12, padding: 16 },
+  lockedQr: { width: 252, height: 252, backgroundColor: "#FFFFFF", borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  lockedCode: { opacity: 0.92 },
+  lockBadge: { position: "absolute", width: 72, height: 72, borderRadius: 36, backgroundColor: "#FFFFFF", borderColor: "#E1E7F0", borderWidth: 1, alignItems: "center", justifyContent: "center" },
   message: { textAlign: "center", fontSize: 14, lineHeight: 21 },
   retry: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 },
   retryText: { color: "#FFFFFF", fontWeight: "700" },

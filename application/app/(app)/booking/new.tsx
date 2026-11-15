@@ -6,12 +6,16 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Platform,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useBookingStore } from "../../../src/store/booking.store";
 import { bookingService } from "../../../src/services/booking.service";
 import { useTheme } from "../../../src/hooks/useTheme";
+import { ScreenHeader } from "../../../src/components/common/ScreenHeader";
+import { MaterialIcons } from "@expo/vector-icons";
 import type { ThemePalette } from "../../../src/constants/colors";
 import type {
   CheckoutRequest,
@@ -96,12 +100,15 @@ export default function BookingNewScreen() {
       })
       .catch((err: unknown) => {
         if (!active) return;
+        const message = typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : "Unable to calculate the checkout total.";
         setQuoteError(
-          typeof err === "string"
-            ? err
-            : err instanceof Error
-              ? err.message
-              : "Unable to calculate the checkout total.",
+          message === "DUPLICATE_BOOKING"
+            ? "You already have a booking at this gym that overlaps this time. Choose another time or manage your existing booking."
+            : message,
         );
       })
       .finally(() => {
@@ -126,7 +133,7 @@ export default function BookingNewScreen() {
         timeZone: "Africa/Addis_Ababa",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false,
+        hour12: true,
       })
     );
   };
@@ -136,13 +143,13 @@ export default function BookingNewScreen() {
       timeZone: "Africa/Addis_Ababa",
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false,
+      hour12: true,
     });
 
   const formatExpiryDate = (iso: string) =>
     new Date(iso).toLocaleDateString("en-US", {
       timeZone: "Africa/Addis_Ababa",
-      month: "long",
+      month: "short",
       day: "numeric",
       year: "numeric",
     });
@@ -172,12 +179,14 @@ export default function BookingNewScreen() {
     setError(null);
     try {
       setStep("creating");
-      const checkoutRequestForCreation = checkoutRequest.consultation
-        ? {
-            ...checkoutRequest,
-            consultation: { assignmentToken: quote.consultationAssignmentToken },
-          }
-        : checkoutRequest;
+      const checkoutRequestForCreation: CheckoutRequest = {
+        ...checkoutRequest,
+        expectedTotal: Number(quote.total),
+        returnToApp: Platform.OS !== "web",
+        ...(checkoutRequest.consultation
+          ? { consultation: { assignmentToken: quote.consultationAssignmentToken } }
+          : {}),
+      };
       if (checkoutRequest.consultation && !quote.consultationAssignmentToken) {
         throw new Error("The consultant quote expired. Please refresh the quote.");
       }
@@ -193,7 +202,10 @@ export default function BookingNewScreen() {
         return;
       }
       const paymentResponse = checkoutResponse.data;
-      if (!paymentResponse.txRef || !paymentResponse.checkoutUrl) {
+      if (
+        (!paymentResponse.txRef || !paymentResponse.checkoutUrl) &&
+        !paymentResponse.paymentInitializationPending
+      ) {
         throw new Error("The server did not return payment details.");
       }
       const serverExpiry = checkoutResponse.data.expiresAt;
@@ -203,8 +215,8 @@ export default function BookingNewScreen() {
           : new Date(Date.now() + 30 * 60 * 1000).toISOString();
       await store.savePendingBooking({
         bookingId: checkoutResponse.data.bookingId,
-        txRef: paymentResponse.txRef,
-        checkoutUrl: paymentResponse.checkoutUrl,
+        txRef: paymentResponse.txRef ?? null,
+        checkoutUrl: paymentResponse.checkoutUrl ?? null,
         expiresAt,
         gymName: store.gymName!,
         packageName: store.packageName!,
@@ -219,12 +231,30 @@ export default function BookingNewScreen() {
       });
       router.push("/booking/payment");
     } catch (err) {
+      const message = typeof err === "string"
+        ? err
+        : err instanceof Error
+          ? err.message
+          : "Unable to create this checkout.";
+      const errorCode =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : "";
+      if (
+        message === "QUOTE_CHANGED" ||
+        errorCode === "QUOTE_CHANGED" ||
+        message.startsWith("QUOTE_CHANGED:")
+      ) {
+        setError("The checkout price changed. Review the refreshed total, then confirm again.");
+        setQuoteRefresh((attempt) => attempt + 1);
+        return;
+      }
+      if (message === "DUPLICATE_BOOKING" || errorCode === "DUPLICATE_BOOKING") {
+        setError("You already have a booking at this gym that overlaps this time. Choose another time or manage your existing booking.");
+        return;
+      }
       setError(
-        typeof err === "string"
-          ? err
-          : err instanceof Error
-            ? err.message
-            : "Unable to create this checkout.",
+        message,
       );
     } finally {
       setLoading(false);
@@ -240,11 +270,20 @@ export default function BookingNewScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>Confirm Booking</Text>
-      <Text style={styles.subheading}>
-        Review your booking before proceeding to payment.
-      </Text>
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.screen}>
+        <ScreenHeader
+          title="Confirm booking"
+          subtitle="Review before payment"
+          hideAccountButton
+          boxedBackButton
+          onBackPress={() => {
+            if (router.canGoBack()) router.back();
+            else if (store.gymId) router.replace(`/gym/${store.gymId}`);
+            else router.replace("/(drawer)/(tabs)");
+          }}
+        />
+        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
 
       {/* Summary Card */}
       <View style={styles.summaryCard}>
@@ -344,47 +383,47 @@ export default function BookingNewScreen() {
 
       {/* 30-min expiry notice */}
       <View style={styles.noticeBox}>
-        <Text style={styles.noticeText}>
-          ⏳ After confirming, you have{" "}
-          <Text style={styles.noticeBold}>30 minutes</Text> to complete payment.
-          The slot will be released if unpaid.
-        </Text>
+          <MaterialIcons name="schedule" size={21} color={theme.primary} />
+          <Text style={styles.noticeText}>
+            After confirming, you have <Text style={styles.noticeBold}>30 minutes</Text> to complete payment. The slot is released if unpaid.
+          </Text>
       </View>
 
       {error && <Text style={styles.errorText}>{error}</Text>}
 
-      <TouchableOpacity
-        onPress={handleConfirm}
-        disabled={loading || quoteLoading || !quote}
-        style={[
-          styles.confirmBtn,
-          (loading || quoteLoading || !quote) && styles.btnDisabled,
-        ]}
-      >
-        {loading ? (
-          <View style={styles.loadingRow}>
-            <ActivityIndicator color="#fff" style={{ marginRight: 10 }} />
-            <Text style={styles.confirmBtnText}>{buttonLabel()}</Text>
-          </View>
-        ) : (
-          <Text style={styles.confirmBtnText}>
-            Confirm & Proceed to Payment
-          </Text>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        onPress={() => {
-          if (router.canGoBack()) router.back();
-          else if (store.gymId) router.replace(`/gym/${store.gymId}`);
-          else router.replace("/(drawer)/(tabs)");
-        }}
-        disabled={loading}
-        style={styles.backBtn}
-      >
-        <Text style={styles.backBtnText}>Go Back</Text>
-      </TouchableOpacity>
-    </ScrollView>
+        </ScrollView>
+        <View style={styles.footer}>
+          <TouchableOpacity
+            onPress={handleConfirm}
+            disabled={loading || quoteLoading || !quote}
+            style={[
+              styles.confirmBtn,
+              (loading || quoteLoading || !quote) && styles.btnDisabled,
+            ]}
+          >
+            {loading ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator color="#fff" style={{ marginRight: 10 }} />
+                <Text style={styles.confirmBtnText}>{buttonLabel()}</Text>
+              </View>
+            ) : (
+              <Text style={styles.confirmBtnText}>Confirm and proceed to payment</Text>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else if (store.gymId) router.replace(`/gym/${store.gymId}`);
+              else router.replace("/(drawer)/(tabs)");
+            }}
+            disabled={loading}
+            style={styles.backBtn}
+          >
+            <Text style={styles.backBtnText}>Go back</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -405,7 +444,7 @@ const Row = ({
     <Text
       style={[
         rowStyles.value,
-        { color: theme.foreground },
+        { color: highlight ? theme.primary : theme.foreground },
         highlight && rowStyles.highlighted,
       ]}
     >
@@ -423,12 +462,12 @@ const rowStyles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 14,
+    paddingVertical: 13,
     paddingHorizontal: 16,
   },
-  label: { fontSize: 14 },
+  label: { fontSize: 15 },
   value: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
     maxWidth: "60%",
     textAlign: "right",
@@ -438,8 +477,10 @@ const rowStyles = StyleSheet.create({
 
 const createStyles = (theme: ThemePalette) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: theme.background, paddingTop: 20 },
-    content: { padding: 24 },
+    safe: { flex: 1, backgroundColor: theme.background },
+    screen: { flex: 1, width: "100%", maxWidth: 560, alignSelf: "center" },
+    container: { flex: 1, backgroundColor: theme.background },
+    content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24 },
     heading: {
       fontSize: 24,
       fontWeight: "700",
@@ -451,7 +492,8 @@ const createStyles = (theme: ThemePalette) =>
     summaryCard: {
       borderWidth: 1,
       borderColor: theme.border,
-      borderRadius: 16,
+      borderRadius: 18,
+      backgroundColor: theme.card,
       overflow: "hidden",
       marginBottom: 20,
     },
@@ -505,12 +547,16 @@ const createStyles = (theme: ThemePalette) =>
     },
 
     noticeBox: {
-      backgroundColor: theme.border,
-      borderRadius: 12,
-      padding: 14,
-      marginBottom: 28,
+      backgroundColor: theme.primary + "18",
+      borderRadius: 18,
+      padding: 16,
+      marginTop: 8,
+      marginBottom: 22,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
     },
-    noticeText: { fontSize: 13, color: theme.muted, lineHeight: 20 },
+    noticeText: { flex: 1, fontSize: 14, color: theme.foreground, lineHeight: 20 },
     noticeBold: { fontWeight: "700" },
 
     errorText: {
@@ -520,19 +566,28 @@ const createStyles = (theme: ThemePalette) =>
       textAlign: "center",
     },
 
+    footer: {
+      backgroundColor: theme.card,
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      paddingBottom: 20,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+      gap: 6,
+    },
     confirmBtn: {
       backgroundColor: theme.primary,
-      borderRadius: 12,
-      padding: 16,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 18,
       alignItems: "center",
-      marginBottom: 12,
-      minHeight: 52,
+      minHeight: 64,
       justifyContent: "center",
     },
     btnDisabled: { backgroundColor: theme.subtle },
     confirmBtnText: { color: "#fff", fontSize: 16, fontWeight: "600" },
     loadingRow: { flexDirection: "row", alignItems: "center" },
 
-    backBtn: { alignItems: "center", padding: 12 },
-    backBtnText: { color: theme.muted, fontSize: 15 },
+    backBtn: { alignItems: "center", padding: 10 },
+    backBtnText: { color: theme.muted, fontSize: 15, fontWeight: "500" },
   });

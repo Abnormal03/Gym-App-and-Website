@@ -11,6 +11,7 @@ import {
   Dimensions,
   Pressable,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useState } from "react";
 import { router, useRouter } from "expo-router";
 import { useMyBookings } from "../../../../src/hooks/useMyBookings";
@@ -20,6 +21,7 @@ import { useTheme } from "../../../../src/hooks/useTheme";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SkeletonCards } from "../../../../src/components/gym/SkeletonLoading";
 import { MemberPassQr } from "../../../../src/components/common/MemberPassQr";
+import { TabPageHeader } from "../../../../src/components/common/TabPageHeader";
 
 export default function BookingsScreen() {
   const { theme, mode } = useTheme();
@@ -44,15 +46,15 @@ export default function BookingsScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.bg }]}>
+      <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: colors.bg }]}>
         <SkeletonCards theme={theme} rows={3} variant="booking" />
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (error && upcoming.length + past.length === 0) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.bg }]}>
+      <SafeAreaView edges={["top"]} style={[styles.centered, { backgroundColor: colors.bg }]}>
         <Text style={[styles.errorText, { color: theme.error }]}>{error}</Text>
         <TouchableOpacity
           onPress={onRefresh}
@@ -60,34 +62,35 @@ export default function BookingsScreen() {
         >
           <Text style={[styles.retryText, { color: theme.card }]}>Retry</Text>
         </TouchableOpacity>
-      </View>
+      </SafeAreaView>
     );
   }
 
   const data = activeTab === "upcoming" ? upcoming : past;
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.bg }]}>
+    <SafeAreaView edges={["top"]} style={[styles.container, { backgroundColor: colors.bg }]}>
+      <TabPageHeader title="My bookings" />
       {/* Tab Switcher */}
-      <View style={[styles.tabSwitcher, { borderBottomColor: colors.border }]}>
+      <View
+        style={[
+          styles.tabSwitcher,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
         {(["upcoming", "past"] as const).map((tab) => (
           <TouchableOpacity
             key={tab}
             onPress={() => setActiveTab(tab)}
             style={[
               styles.tabSwitcherItem,
-              activeTab === tab && {
-                borderBottomWidth: 2,
-                borderBottomColor: colors.tabBorder,
-              },
+              activeTab === tab && { backgroundColor: colors.tabActive },
             ]}
           >
             <Text
               style={[
                 styles.tabSwitcherText,
                 {
-                  color:
-                    activeTab === tab ? colors.tabActive : colors.tabInactive,
+                  color: activeTab === tab ? colors.card : colors.text,
                 },
               ]}
             >
@@ -150,7 +153,7 @@ export default function BookingsScreen() {
           theme={theme}
         />
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -172,6 +175,7 @@ const BookingCard = ({
       weekday: "short",
       month: "short",
       day: "numeric",
+      year: "numeric",
     });
 
   const formatTime = (iso: string) =>
@@ -179,7 +183,7 @@ const BookingCard = ({
       timeZone: "Africa/Addis_Ababa",
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false,
+      hour12: true,
     });
 
   const statusConfig: Record<
@@ -200,99 +204,147 @@ const BookingCard = ({
     : (statusConfig[booking.status] ?? statusConfig.cancelled);
 
   return (
-    <Pressable
-      onPress={() => {
-        router.push(`/booking/details/${booking.id}`);
-      }}
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
     >
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        {/* Gym Photo + Info */}
-        <View style={styles.cardTop}>
-          {booking.gym.photos?.[0] ? (
-            <Image
-              source={{ uri: booking.gym.photos[0] }}
-              style={styles.gymPhoto}
-            />
-          ) : (
-            <View
-              style={[
-                styles.gymPhoto,
-                styles.gymPhotoPlaceholder,
-                { backgroundColor: theme.input },
-              ]}
-            >
-              <Text style={{ fontSize: 20 }}>
-                <MaterialIcons
-                  name="fitness-center"
-                  size={45}
-                  color={theme.primary}
-                />
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.cardInfo}>
-            <Text
-              style={[styles.gymName, { color: colors.text }]}
-              numberOfLines={1}
-            >
-              {booking.gym.name}
-            </Text>
-            <Text
-              style={[styles.packageName, { color: colors.muted }]}
-              numberOfLines={1}
-            >
-              {booking.package?.name}
-            </Text>
-            <Text style={[styles.slotTime, { color: colors.muted }]}>
-              {formatDate(booking.slotStart)}
-            </Text>
-            <Text style={[styles.slotTime, { color: colors.muted }]}>
-              {formatTime(booking.slotStart)} → {formatTime(booking.slotEnd)}
+      {/* Gym Photo + Info */}
+      <View style={styles.cardTop}>
+        {booking.gym.photos?.[0] ? (
+          <Image
+            source={{ uri: booking.gym.photos[0] }}
+            style={styles.gymPhoto}
+          />
+        ) : (
+          <View
+            style={[
+              styles.gymPhoto,
+              styles.gymPhotoPlaceholder,
+              { backgroundColor: theme.input },
+            ]}
+          >
+            <Text style={{ fontSize: 20 }}>
+              <MaterialIcons
+                name="fitness-center"
+                size={45}
+                color={theme.primary}
+              />
             </Text>
           </View>
+        )}
 
-          {/* Status Badge */}
-          <View style={[styles.statusBadge, { backgroundColor: config.bg }]}>
-            <Text style={[styles.statusText, { color: config.text }]}>
-              {config.label}
-            </Text>
-          </View>
+        <View style={styles.cardInfo}>
+          <Text
+            style={[styles.gymName, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {booking.gym.name}
+          </Text>
+          <Text
+            style={[styles.packageName, { color: colors.muted }]}
+            numberOfLines={1}
+          >
+            {booking.package?.name ?? booking.packageName ?? "Gym booking"}
+          </Text>
         </View>
 
-        {/* Show QR — only for confirmed bookings */}
-        {booking.status === "confirmed" && !visitWindowEnded && (
-          <TouchableOpacity
-            onPress={onShowQR}
-            style={[
-              styles.qrBtn,
-              { backgroundColor: theme.primary, borderTopColor: theme.border },
-            ]}
-          >
-            <Text style={[styles.qrBtnText, { color: theme.foreground }]}>
-              Show QR Code for Check-In
-            </Text>
-          </TouchableOpacity>
-        )}
-        {visitWindowEnded ? (
-          <Text
-            style={[
-              styles.slotTime,
-              { color: colors.muted, paddingVertical: 10, textAlign: "center" },
-            ]}
-          >
-            Check-in is no longer available for this time slot.
+        {/* Status Badge */}
+        <View style={[styles.statusBadge, { backgroundColor: config.bg }]}>
+          <Text style={[styles.statusText, { color: config.text }]}>
+            {config.label}
           </Text>
-        ) : null}
+        </View>
       </View>
-    </Pressable>
+
+      <DetailLine
+        label="Date"
+        value={formatDate(booking.slotStart)}
+        colors={colors}
+      />
+      <DetailLine
+        label="Time"
+        value={`${formatTime(booking.slotStart)} – ${formatTime(booking.slotEnd)}`}
+        colors={colors}
+      />
+      <DetailLine
+        label="Members"
+        value={String(booking.headcount ?? 1)}
+        colors={colors}
+      />
+      <DetailLine
+        label="Booking ID"
+        value={`#${booking.id}`}
+        colors={colors}
+        last
+      />
+
+      {/* Show QR — only for confirmed bookings */}
+      {booking.status === "confirmed" && !visitWindowEnded && (
+        <TouchableOpacity
+          onPress={onShowQR}
+          style={[styles.qrBtn, { backgroundColor: theme.primary }]}
+        >
+          <Text style={styles.qrBtnText}>Show check-in QR</Text>
+        </TouchableOpacity>
+      )}
+      {visitWindowEnded ? (
+        <Text
+          style={[
+            styles.slotTime,
+            { color: colors.muted, paddingVertical: 10, textAlign: "center" },
+          ]}
+        >
+          Check-in is no longer available for this time slot.
+        </Text>
+      ) : null}
+      <TouchableOpacity
+        onPress={() => router.push(`/booking/details/${booking.id}`)}
+        style={[
+          styles.cardDetailsBtn,
+          { borderColor: colors.border, backgroundColor: colors.card },
+        ]}
+      >
+        <Text style={[styles.cardDetailsBtnText, { color: colors.text }]}>
+          View details
+        </Text>
+      </TouchableOpacity>
+      {booking.status === "confirmed" && !visitWindowEnded ? (
+        <Text style={[styles.qrAvailability, { color: colors.muted }]}>
+          QR opens 30 minutes before your booking
+        </Text>
+      ) : null}
+    </View>
   );
 };
+
+function DetailLine({
+  label,
+  value,
+  colors,
+  last = false,
+}: {
+  label: string;
+  value: string;
+  colors: Record<string, string>;
+  last?: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.detailLine,
+        !last && {
+          borderBottomColor: colors.border,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+        },
+      ]}
+    >
+      <Text style={[styles.detailLabel, { color: colors.muted }]}>{label}</Text>
+      <Text style={[styles.detailValue, { color: colors.text }]}>{value}</Text>
+    </View>
+  );
+}
 
 // ─── QR Modal ─────────────────────────────────────────────────────────────────
 const QRModal = ({
@@ -403,7 +455,24 @@ const EmptyState = ({
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingBottom: 100 },
+  container: { flex: 1 },
+  pageHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
+  },
+  menuButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pageTitle: { fontSize: 27, fontWeight: "700" },
   centered: {
     flex: 1,
     justifyContent: "center",
@@ -422,62 +491,95 @@ const styles = StyleSheet.create({
   // Tab switcher
   tabSwitcher: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 22,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    padding: 5,
   },
   tabSwitcherItem: {
     flex: 1,
     alignItems: "center",
-    paddingVertical: 14,
-    marginBottom: -1,
+    justifyContent: "center",
+    paddingVertical: 13,
+    borderRadius: 16,
   },
-  tabSwitcherText: { fontSize: 15, fontWeight: "600" },
+  tabSwitcherText: { fontSize: 16, fontWeight: "600" },
 
-  listContent: { padding: 16, gap: 12, paddingBottom: 32 },
+  listContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    gap: 12,
+    paddingBottom: 32,
+  },
 
   // Card
   card: {
-    borderRadius: 14,
+    borderRadius: 24,
     borderWidth: 1,
-    overflow: "hidden",
+    padding: 16,
+    gap: 12,
   },
   cardTop: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    padding: 14,
+    alignItems: "center",
     gap: 12,
   },
   gymPhoto: {
-    width: 64,
-    height: 64,
-    borderRadius: 10,
+    width: 76,
+    height: 76,
+    borderRadius: 20,
   },
   gymPhotoPlaceholder: {
     backgroundColor: "#f0f0f0",
     justifyContent: "center",
     alignItems: "center",
   },
-  cardInfo: { flex: 1 },
-  gymName: { fontSize: 15, fontWeight: "600", marginBottom: 2 },
-  packageName: { fontSize: 13, marginBottom: 4 },
-  slotTime: { fontSize: 12 },
+  cardInfo: { flex: 1, gap: 3 },
+  gymName: { fontSize: 18, fontWeight: "700", marginBottom: 2 },
+  packageName: { fontSize: 14 },
+  slotTime: { fontSize: 13 },
 
   statusBadge: {
     borderRadius: 20,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    alignSelf: "center",
   },
-  statusText: { fontSize: 11, fontWeight: "600" },
+  statusText: { fontSize: 13, fontWeight: "600" },
 
   qrBtn: {
-    borderTopWidth: 1,
-    borderTopColor: "#f0f0f0",
-    padding: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 16,
     alignItems: "center",
-    backgroundColor: "#f9f9f9",
+    justifyContent: "center",
+    minHeight: 64,
   },
-  qrBtnText: { fontSize: 14, fontWeight: "600", color: "#111" },
+  qrBtnText: { fontSize: 16, fontWeight: "700", color: "#fff" },
+  cardDetailsBtn: {
+    borderWidth: 1,
+    borderRadius: 16,
+    minHeight: 60,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  cardDetailsBtnText: { fontSize: 16, fontWeight: "600" },
+  qrAvailability: { fontSize: 13, textAlign: "center", marginTop: -3 },
+  detailLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 11,
+    gap: 12,
+  },
+  detailLabel: { fontSize: 15 },
+  detailValue: {
+    fontSize: 15,
+    fontWeight: "500",
+    textAlign: "right",
+    flexShrink: 1,
+  },
 
   // QR Modal
   qrModal: {

@@ -17,7 +17,7 @@ Mobile UI work can proceed while backend work is in progress. Keep demo data beh
 - [x] Dependency status: gym list/search and near-me behavior already exist in app/backend source; no API or database change is planned for the visual refresh. The gym list does not supply packages/monthly price.
 - [x] Screen data uses the existing `User` and `Gym` types. The screenshot's price is omitted unless monthly package data is already available; no extra per-gym request is added.
 - [x] UI-only working assumptions: Feed opens a clearly labeled “Coming soon” state; 24/7 is represented by gym hours `00:00`–`23:59` because the current backend rejects equal opening/closing times. These can be revised during review.
-- [ ] Product owner reviews the home and navigation demo before moving to the booking-flow slice.
+- [ ] Product owner reviews the mobile refresh for UI acceptance. Booking and payment behavior is tracked separately in the **Checkout consistency, duplicate reservations, and refund display** contract; it is no longer a future slice for this branch.
 
 See the **V3 mobile UI refresh: home and member navigation** record in `PROJECT_SOURCE_OF_TRUTH.md` for acceptance criteria and integration details.
 

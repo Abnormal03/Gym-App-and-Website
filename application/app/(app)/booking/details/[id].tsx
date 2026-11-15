@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  Pressable,
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenHeader } from "../../../../src/components/common/ScreenHeader";
-import { MemberPassQr } from "../../../../src/components/common/MemberPassQr";
 import { BookingDetailSkeleton } from "../../../../src/components/gym/SkeletonLoading";
+import { MemberPassQr } from "../../../../src/components/common/MemberPassQr";
 import { useTheme } from "../../../../src/hooks/useTheme";
 import { bookingService } from "../../../../src/services/booking.service";
 import type { MyBooking } from "../../../../src/types/booking.types";
 import type { ThemePalette } from "../../../../src/constants/colors";
+import { resolveOrderAmount } from "../../../../src/utils/resolveOrderAmount";
+import { useBookingStore } from "../../../../src/store/booking.store";
 
 const statusLabels: Record<MyBooking["status"], string> = {
   pending: "Payment pending",
@@ -34,6 +40,9 @@ export default function BookingDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const savePendingBooking = useBookingStore((state) => state.savePendingBooking);
   const bookingId = Number(id);
 
   const loadBooking = useCallback(async () => {
@@ -73,12 +82,70 @@ export default function BookingDetailsScreen() {
 
   const addOnItems =
     booking?.order?.items.filter((item) => item.type !== "GYM_BOOKING") ?? [];
+  const orderAmount = booking?.order
+    ? resolveOrderAmount({
+        paymentAmount: booking.payment?.amount,
+        orderTotal: booking.order.totalAmount,
+        itemAmounts: booking.order.items.map((item) => item.amount),
+      })
+    : null;
 
   const canCancelBooking =
     booking &&
-    (booking.status === "pending" || booking.status === "confirmed") &&
+    (["pending", "payment_failed", "confirmed"].includes(booking.status)) &&
     (booking.checkInCount ?? 0) === 0 &&
     new Date(booking.slotStart).getTime() > Date.now();
+
+  const canPayBooking =
+    booking &&
+    ["pending", "payment_failed"].includes(booking.status) &&
+    new Date(booking.slotStart).getTime() > Date.now();
+
+  const payNow = async () => {
+    if (!booking || paying) return;
+    setPaying(true);
+    try {
+      const payment = await bookingService.initializePayment(
+        booking.id,
+        Platform.OS !== "web",
+      );
+      const expiryBase = booking.order?.createdAt ?? booking.createdAt;
+      const expiresAt = new Date(
+        new Date(expiryBase).getTime() + 30 * 60_000,
+      );
+      await savePendingBooking({
+        bookingId: booking.id,
+        txRef: payment.txRef,
+        checkoutUrl: payment.checkoutUrl,
+        expiresAt: Number.isFinite(expiresAt.getTime())
+          ? expiresAt.toISOString()
+          : new Date(Date.now() + 30 * 60_000).toISOString(),
+        gymName: booking.gym.name,
+        packageName: booking.package?.name ?? booking.packageName ?? "Gym booking",
+        packagePrice: Number(booking.package?.price ?? 0),
+        totalAmount: Number(payment.payment.amount),
+        slotStart: booking.slotStart,
+        slotEnd: booking.slotEnd,
+        bookingType: booking.bookingType ?? "SINGLE",
+        headcount: booking.headcount ?? 1,
+        gymId: booking.gymId,
+        packageId: booking.packageId ?? undefined,
+      });
+
+      if (Platform.OS === "web") {
+        window.location.assign(payment.checkoutUrl);
+      } else {
+        await Linking.openURL(payment.checkoutUrl);
+      }
+    } catch (err) {
+      showNotice(
+        "Payment unavailable",
+        err instanceof Error ? err.message : String(err),
+      );
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const cancelBooking = () => {
     if (!booking || cancelling) return;
@@ -130,7 +197,9 @@ export default function BookingDetailsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <ScreenHeader
-          title="Booking Details"
+          title="Booking details"
+          hideAccountButton
+          boxedBackButton
           onBackPress={() => {
             router.replace("/(drawer)/(tabs)/bookings");
           }}
@@ -158,15 +227,14 @@ export default function BookingDetailsScreen() {
                 { backgroundColor: theme.card, borderColor: theme.border },
               ]}
             >
-              <Text style={[styles.gymName, { color: theme.foreground }]}>
-                {booking.gym.name}
-              </Text>
-              <Text style={[styles.muted, { color: theme.muted }]}>
-                {booking.gym.address}
-              </Text>
-              <View
-                style={[styles.divider, { backgroundColor: theme.border }]}
-              />
+              <View style={styles.gymHeader}>
+                <View style={[styles.gymIcon, { backgroundColor: theme.input }]}><MaterialIcons name="fitness-center" size={30} color={theme.muted} /></View>
+                <View style={styles.gymDetails}>
+                  <Text style={[styles.gymName, { color: theme.foreground }]}>{booking.gym.name}</Text>
+                  <View style={styles.location}><MaterialIcons name="place" size={17} color={theme.muted} /><Text style={[styles.muted, { color: theme.muted }]} numberOfLines={1}>{booking.gym.address}</Text></View>
+                </View>
+                <View style={[styles.statusBadge, { backgroundColor: statusColor(booking.status).background }]}><Text style={[styles.statusText, { color: statusColor(booking.status).text }]}>{statusLabels[booking.status] ?? booking.status}</Text></View>
+              </View>
               <DetailRow
                 label="Package"
                 value={booking.package?.name ?? booking.packageName ?? "—"}
@@ -181,7 +249,7 @@ export default function BookingDetailsScreen() {
                   />
                   <DetailRow
                     label="Package price"
-                    value={`ETB ${Number(booking.package.price).toFixed(2)}`}
+                    value={formatEtb(booking.package.price)}
                     theme={theme}
                   />
                 </>
@@ -197,12 +265,7 @@ export default function BookingDetailsScreen() {
                 theme={theme}
               />
               <DetailRow
-                label="Status"
-                value={statusLabels[booking.status] ?? booking.status}
-                theme={theme}
-              />
-              <DetailRow
-                label="Members Count"
+                label="Members"
                 value={booking.headcount?.toString() || "1"}
                 theme={theme}
               />
@@ -274,7 +337,7 @@ export default function BookingDetailsScreen() {
                     <DetailRow
                       key={`order-item-${item.id}`}
                       label={item.label}
-                      value={`ETB ${Number(item.amount).toFixed(2)}`}
+                      value={formatEtb(item.amount)}
                       theme={theme}
                     />
                   ))}
@@ -282,51 +345,72 @@ export default function BookingDetailsScreen() {
               ) : null}
               {booking.order ? (
                 <DetailRow
-                  label="Order total"
-                  value={`ETB ${Number(booking.order.totalAmount).toFixed(2)}`}
+                  label={booking.payment?.status === "success" || booking.payment?.status === "refunded" ? "Amount paid" : "Order total"}
+                  value={formatEtb(orderAmount?.value ?? booking.order.totalAmount)}
                   theme={theme}
                 />
+              ) : null}
+              {booking.order?.needsManualRefund ? (
+                <View style={[styles.refundReviewNotice, { backgroundColor: `${theme.error}12`, borderColor: `${theme.error}35` }]}>
+                  <MaterialIcons name="info-outline" size={18} color={theme.error} />
+                  <Text style={{ color: theme.error, flex: 1, lineHeight: 19 }}>
+                    {booking.order.refundNote ?? "Refund under review. The amount shown is the amount recorded as paid."}
+                  </Text>
+                </View>
+              ) : null}
+              {orderAmount?.differs ? (
+                <Text style={[styles.amountMismatch, { color: theme.muted }]}>
+                  The payment, order total, and charge items do not match. The displayed amount uses the recorded payment.
+                </Text>
               ) : null}
             </View>
 
             {booking.status === "confirmed" ? (
-              <MemberPassQr
-                gymId={booking.gymId}
-                slotStart={booking.slotStart}
-                slotEnd={booking.slotEnd}
-                theme={theme}
-              />
+              <Pressable accessibilityRole="button" accessibilityLabel="Show check-in QR code" onPress={() => setShowQr(true)} style={[styles.qrInfo, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <MaterialIcons name="lock-outline" size={25} color={theme.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrTitle, { color: theme.foreground }]}>Check-in QR code</Text>
+                  <Text style={[styles.muted, { color: theme.muted }]}>Available 30 minutes before your booking, from {formatDateTime(new Date(new Date(booking.slotStart).getTime() - 30 * 60_000).toISOString())}</Text>
+                </View>
+              </Pressable>
             ) : (
               <View
                 style={[
-                  styles.qrState,
+                  styles.qrInfo,
                   { backgroundColor: theme.card, borderColor: theme.border },
                 ]}
               >
-                <Text
-                  style={[styles.sectionTitle, { color: theme.foreground }]}
-                >
-                  Check-in QR code
-                </Text>
-                <Text style={[styles.muted, { color: theme.muted }]}>
-                  {booking.status === "expired"
-                    ? "A check-in QR code is not available for this booking."
-                    : booking.status === "pending"
-                      ? "Your QR code will appear after payment is confirmed."
-                      : "A check-in QR code is not available for this booking status."}
-                </Text>
+                <MaterialIcons name={booking.status === "pending" ? "schedule" : "lock-outline"} size={25} color={theme.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrTitle, { color: theme.foreground }]}>Check-in QR code</Text>
+                  <Text style={[styles.muted, { color: theme.muted }]}>{qrUnavailableMessage(booking.status)}</Text>
+                </View>
               </View>
             )}
           </>
         ) : null}
 
-        {canCancelBooking ? (
+      </ScrollView>
+      {canPayBooking ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          disabled={paying}
+          onPress={() => void payNow()}
+          style={[
+            styles.footerAction,
+            { alignSelf: "center", backgroundColor: theme.primary, opacity: paying ? 0.6 : 1 },
+          ]}
+        >
+          <Text style={styles.payActionText}>{paying ? "Preparing payment..." : "Pay now"}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {canCancelBooking ? (
           <TouchableOpacity
             accessibilityRole="button"
             disabled={cancelling}
             onPress={cancelBooking}
             style={[
-              styles.action,
+              styles.footerAction,
               {
                 alignSelf: "center",
                 backgroundColor: theme.card,
@@ -341,7 +425,26 @@ export default function BookingDetailsScreen() {
             </Text>
           </TouchableOpacity>
         ) : null}
-      </ScrollView>
+      {booking?.status === "confirmed" ? (
+        <Modal visible={showQr} animationType="slide" onRequestClose={() => setShowQr(false)}>
+          <SafeAreaView style={[styles.passScreen, { backgroundColor: theme.background }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close check-in QR" onPress={() => setShowQr(false)} style={[styles.passClose, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              <MaterialIcons name="close" size={27} color={theme.foreground} />
+            </TouchableOpacity>
+            <View style={styles.passHeading}>
+              <Text style={[styles.passGym, { color: theme.foreground }]}>{booking.gym.name}</Text>
+              <Text style={[styles.passSub, { color: theme.muted }]}>{booking.package?.name ?? booking.packageName ?? "Gym booking"} · {formatTime(booking.slotStart)} – {formatTime(booking.slotEnd)}</Text>
+            </View>
+            <MemberPassQr gymId={booking.gymId} slotStart={booking.slotStart} slotEnd={booking.slotEnd} theme={theme} />
+            <View style={styles.passHint}><MaterialIcons name="wb-sunny" size={20} color={theme.muted} /><Text style={[styles.muted, { color: theme.muted }]}>Keep your screen bright when scanning at reception</Text></View>
+            <View style={[styles.passFooter, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setShowQr(false)} style={[styles.passDetailsButton, { borderColor: theme.border, backgroundColor: theme.card }]}>
+                <Text style={[styles.passDetailsText, { color: theme.foreground }]}>Booking details</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        </Modal>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -364,7 +467,7 @@ function DetailRow({
   theme: ThemePalette;
 }) {
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, { borderBottomColor: theme.border }]}>
       <Text style={[styles.label, { color: theme.muted }]}>{label}</Text>
       <Text style={[styles.value, { color: theme.foreground }]}>{value}</Text>
     </View>
@@ -375,7 +478,7 @@ const formatDate = (value: string) =>
   new Date(value).toLocaleDateString("en", {
     timeZone: "Africa/Addis_Ababa",
     weekday: "long",
-    month: "long",
+    month: "short",
     day: "numeric",
     year: "numeric",
   });
@@ -385,8 +488,39 @@ const formatTime = (value: string) =>
     timeZone: "Africa/Addis_Ababa",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hour12: true,
   });
+
+const formatDateTime = (value: string) =>
+  new Date(value).toLocaleString("en", {
+    timeZone: "Africa/Addis_Ababa",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+const formatEtb = (value: number | string) =>
+  `ETB ${Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+const statusColor = (status: MyBooking["status"]) => {
+  if (status === "confirmed") return { background: "#DDF5E8", text: "#12653C" };
+  if (status === "pending") return { background: "#FFF2D6", text: "#875500" };
+  if (["cancelled", "payment_failed", "expired"].includes(status)) {
+    return { background: "#FDE7E5", text: "#B42318" };
+  }
+  return { background: "#E5EDFF", text: "#2454D6" };
+};
+
+const qrUnavailableMessage = (status: MyBooking["status"]) => {
+  if (status === "pending") return "Your QR code will be available after payment is confirmed.";
+  if (status === "cancelled") return "Cancelled bookings cannot be used for check-in.";
+  if (status === "expired") return "This booking has expired and cannot be used for check-in.";
+  if (status === "payment_failed") return "Complete payment to make a check-in QR available.";
+  if (status === "checked_in") return "You have already checked in for this booking.";
+  return "A check-in QR code is not available for this booking.";
+};
 
 const formatStatus = (value: string) =>
   value
@@ -397,30 +531,40 @@ const formatStatus = (value: string) =>
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 40, gap: 16 },
+  content: { flexGrow: 1, paddingBottom: 28, gap: 16 },
   loading: { marginTop: 80 },
   state: { alignItems: "center", gap: 14, marginTop: 60 },
   message: { textAlign: "center", lineHeight: 22 },
   card: {
     borderWidth: 1,
     borderRadius: 16,
-    padding: 18,
-    gap: 12,
+    padding: 16,
+    gap: 0,
     marginHorizontal: 20,
   },
-  gymName: { fontSize: 21, fontWeight: "700" },
+  gymName: { fontSize: 19, fontWeight: "700" },
+  gymHeader: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 12 },
+  gymIcon: { width: 72, height: 72, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  gymDetails: { flex: 1, gap: 3 },
+  location: { flexDirection: "row", alignItems: "center", gap: 4 },
+  statusBadge: { borderRadius: 18, paddingHorizontal: 11, paddingVertical: 7 },
+  statusText: { fontSize: 13, fontWeight: "600" },
   sectionTitle: { fontSize: 17, fontWeight: "700" },
   addOn: { gap: 3, paddingVertical: 4 },
   addOnTitle: { fontSize: 15, fontWeight: "600" },
+  refundReviewNotice: { flexDirection: "row", alignItems: "flex-start", gap: 9, padding: 12, marginTop: 12, borderRadius: 12, borderWidth: 1 },
+  amountMismatch: { fontSize: 12, lineHeight: 17, marginTop: 8 },
   muted: { fontSize: 14, lineHeight: 21 },
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: "#9A9A9A",
     marginVertical: 2,
   },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: 16 },
-  label: { flex: 1, fontSize: 14 },
-  value: { flex: 1, fontSize: 14, fontWeight: "600", textAlign: "right" },
+  row: { flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
+  label: { flex: 1, fontSize: 15 },
+  value: { flex: 1, fontSize: 15, fontWeight: "500", textAlign: "right" },
+  qrInfo: { borderWidth: 1, borderRadius: 22, padding: 18, marginHorizontal: 20, flexDirection: "row", alignItems: "center", gap: 14 },
+  qrTitle: { fontSize: 16, fontWeight: "700", marginBottom: 3 },
   qrCard: {
     alignItems: "center",
     borderWidth: 1,
@@ -443,6 +587,17 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 12,
   },
+  footerAction: { marginHorizontal: 20, marginTop: 10, marginBottom: 12, minHeight: 62, alignItems: "center", justifyContent: "center", borderRadius: 18, padding: 12 },
+  passScreen: { flex: 1, paddingTop: 18, alignItems: "center" },
+  passClose: { position: "absolute", top: 18, right: 20, zIndex: 1, width: 54, height: 54, borderRadius: 18, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  passHeading: { alignItems: "center", marginTop: 72, marginBottom: 42, paddingHorizontal: 24 },
+  passGym: { fontSize: 28, fontWeight: "700", marginBottom: 7 },
+  passSub: { fontSize: 15, textAlign: "center" },
+  passHint: { flexDirection: "row", gap: 10, alignItems: "center", marginTop: 20, paddingHorizontal: 22 },
+  passFooter: { marginTop: "auto", width: "100%", paddingHorizontal: 20, paddingVertical: 18, borderTopWidth: 1 },
+  passDetailsButton: { minHeight: 64, borderWidth: 1, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  passDetailsText: { fontSize: 16, fontWeight: "600" },
   actionText: { color: "#FFFFFF", fontWeight: "700" },
   cancelActionText: { fontWeight: "700" },
+  payActionText: { color: "#FFFFFF", fontWeight: "700" },
 });

@@ -13,12 +13,13 @@ import {
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { GymCard, isGymOpenNow, isGymTwentyFourSeven } from "../../../../src/components/gym/GymCard";
 import { SkeletonList } from "../../../../src/components/gym/SkeletonLoading";
 import { useGyms } from "../../../../src/hooks/useGym";
 import { useTheme } from "../../../../src/hooks/useTheme";
 import { useAuthStore } from "../../../../src/store/auth.store";
+import { TabPageHeader } from "../../../../src/components/common/TabPageHeader";
 
 type FilterChipProps = {
   label: string;
@@ -58,7 +59,6 @@ function FilterChip({ label, icon, selected, disabled, onPress }: FilterChipProp
 export function HomeScreen() {
   const { theme } = useTheme();
   const router = useRouter();
-  const navigation = useNavigation();
   const user = useAuthStore((state) => state.user);
   const [search, setSearch] = useState("");
   const [openNowOnly, setOpenNowOnly] = useState(false);
@@ -128,13 +128,6 @@ export function HomeScreen() {
     }
   };
 
-  const openDrawer = () => {
-    const parentNavigation = navigation.getParent() as unknown as
-      | { openDrawer?: () => void }
-      | undefined;
-    parentNavigation?.openDrawer?.();
-  };
-
   const clearFilters = () => {
     setOpenNowOnly(false);
     setAllDayOnly(false);
@@ -156,32 +149,22 @@ export function HomeScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.headingRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open navigation menu"
-              onPress={openDrawer}
-              style={[styles.menuButton, { backgroundColor: theme.card, borderColor: theme.border }]}
-            >
-              <MaterialIcons name="menu" size={25} color={theme.foreground} />
-            </Pressable>
-            <View style={styles.headingCopy}>
-              <Text style={[styles.greeting, { color: theme.muted }]}>Good day, {firstName}</Text>
-              <Text style={[styles.title, { color: theme.foreground }]}>Find your gym</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open your profile"
-              onPress={() => router.push("/(drawer)/(tabs)/profile")}
-              style={[styles.profileButton, { backgroundColor: `${theme.primary}18` }]}
-            >
-              {user?.photoUrl ? (
-                <Image source={{ uri: user.photoUrl }} style={styles.profilePhoto} />
-              ) : (
-                <Text style={[styles.profileInitials, { color: theme.primary }]}>{initials}</Text>
-              )}
-            </Pressable>
-          </View>
+          <TabPageHeader
+            eyebrow={`Good day, ${firstName}`}
+            title="Find your gym"
+            horizontalPadding={0}
+            bottomSpacing={19}
+            rightElement={(
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open your profile"
+                onPress={() => router.push("/(drawer)/(tabs)/profile")}
+                style={[styles.profileButton, { backgroundColor: `${theme.primary}18` }]}
+              >
+                {user?.photoUrl ? <Image source={{ uri: user.photoUrl }} style={styles.profilePhoto} /> : <Text style={[styles.profileInitials, { color: theme.primary }]}>{initials}</Text>}
+              </Pressable>
+            )}
+          />
 
           <View style={styles.searchRow}>
             <View style={[styles.searchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -353,12 +336,7 @@ export function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   viewport: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
-  content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 112 },
-  headingRow: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 19 },
-  headingCopy: { flex: 1 },
-  menuButton: { width: 44, height: 44, borderRadius: 15, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  greeting: { fontSize: 14, lineHeight: 19, marginBottom: 1 },
-  title: { fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.5 },
+  content: { paddingHorizontal: 20, paddingTop: 0, paddingBottom: 112 },
   profileButton: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   profilePhoto: { width: "100%", height: "100%" },
   profileInitials: { fontSize: 16, fontWeight: "700" },

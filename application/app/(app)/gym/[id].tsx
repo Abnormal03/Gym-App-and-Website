@@ -3,8 +3,7 @@ import {
   View,
   Text,
   ScrollView,
-  FlatList,
-  Image,
+  Modal,
   Alert,
   TouchableOpacity,
   ActivityIndicator,
@@ -14,6 +13,7 @@ import {
   Platform,
   Linking,
 } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { useGymDetail } from "../../../src/hooks/useGymDetails";
@@ -39,6 +39,24 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { GymDetailSkeleton } from "../../../src/components/gym/SkeletonLoading";
 
 const { width } = Dimensions.get("window");
+const PHOTO_HEIGHT = Math.round(width * 0.535);
+
+const isOpenNow = (openingTime: string, closingTime: string) => {
+  const toMinutes = (time: string) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return Number.isFinite(hours) && Number.isFinite(minutes)
+      ? hours * 60 + minutes
+      : null;
+  };
+  const opens = toMinutes(openingTime);
+  const closes = toMinutes(closingTime);
+  if (opens === null || closes === null) return false;
+  const now = new Date();
+  const current = now.getHours() * 60 + now.getMinutes();
+  return opens <= closes
+    ? current >= opens && current < closes
+    : current >= opens || current < closes;
+};
 
 export default function GymDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -71,6 +89,11 @@ export default function GymDetailScreen() {
   const [duration, setDuration] = useState<number | null>(null); // in hours
   const [bookingType, setBookingType] = useState<"SINGLE" | "GROUP">("SINGLE");
   const [headcount, setHeadcount] = useState(1);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const openGallery = () => {
+    setGalleryOpen(true);
+  };
 
   const handlePackageChange = (pkg: Package) => {
     if (selectedPackage?.id === pkg.id) return;
@@ -201,21 +224,6 @@ export default function GymDetailScreen() {
     availability.withinOpeningHours !== false &&
     availability.available >= (bookingType === "GROUP" ? headcount : 1);
 
-  const bookBtnLabel = () => {
-    if (!selectedPackage) return "Select a Package";
-    if (!checkInTime) return "Select Check-in Time";
-    if (!duration) return "Select Duration";
-    if (availabilityError) return "Retry Availability";
-    if (availability?.withinOpeningHours === false)
-      return "Outside gym opening hours";
-    if (
-      availability &&
-      availability.available < (bookingType === "GROUP" ? headcount : 1)
-    )
-      return "Not enough spaces available";
-    return "Book Now";
-  };
-
   // ─── Loading / Error ───────────────────────────────────────────────────────
 
   if (loading) {
@@ -238,27 +246,20 @@ export default function GymDetailScreen() {
   }
 
   const checkInTimes = generateCheckInTimes(gym.openingTime, gym.closingTime);
+  const gymPhotos = Array.isArray(gym.photos)
+    ? gym.photos
+        .filter((photo): photo is string => typeof photo === "string")
+        .map((photo) => photo.trim())
+        .filter(Boolean)
+    : [];
+  const hasGymCoordinates =
+    typeof gym.latitude === "number" && Number.isFinite(gym.latitude) &&
+    typeof gym.longitude === "number" && Number.isFinite(gym.longitude);
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
     <View style={styles.container}>
-      <Pressable
-        style={[
-          styles.back,
-          {
-            backgroundColor: theme.foreground,
-          },
-        ]}
-        onPress={goBack}
-      >
-        <MaterialIcons
-          name="arrow-back-ios"
-          size={30}
-          color={theme.background}
-          style={{ left: 5 }}
-        />
-      </Pressable>
       <ScrollView showsVerticalScrollIndicator={false}>
         {error ? (
           <Text style={styles.offlineNotice}>
@@ -266,66 +267,177 @@ export default function GymDetailScreen() {
           </Text>
         ) : null}
         {/* ── Photo Carousel ── */}
-        {gym.photos.length > 0 ? (
-          <FlatList
-            data={gym.photos}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            keyExtractor={(_, i) => i.toString()}
-            renderItem={({ item }) => (
-              <Image
-                source={{ uri: item }}
-                style={styles.photo}
-                resizeMode="cover"
+        {gymPhotos.length > 0 ? (
+          <View style={styles.photoDeck}>
+            <ScrollView
+              style={styles.photoScroller}
+              horizontal
+              pagingEnabled
+              nestedScrollEnabled
+              directionalLockEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(event) => {
+                const index = Math.round(event.nativeEvent.contentOffset.x / width);
+                setActivePhotoIndex(index);
+              }}
+            >
+              {gymPhotos.map((photo, index) => (
+                <ExpoImage
+                  key={`${index}-${photo}`}
+                  source={{ uri: photo }}
+                  style={styles.photo}
+                  contentFit="cover"
+                  accessibilityLabel={`${gym.name} photo ${index + 1}`}
+                />
+              ))}
+            </ScrollView>
+            <Pressable
+              style={[styles.back, { backgroundColor: theme.card }]}
+              onPress={goBack}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <MaterialIcons
+                name="arrow-back-ios"
+                size={22}
+                color={theme.foreground}
+                style={{ left: 3 }}
               />
-            )}
-          />
+            </Pressable>
+            {gymPhotos.length > 1 ? (
+              <View style={styles.photoDeckFooter}>
+                <View style={styles.photoIndicators} accessibilityElementsHidden>
+                  {gymPhotos.map((_, index) => (
+                    <View
+                      key={index}
+                      style={[
+                        styles.photoIndicator,
+                        index === activePhotoIndex && styles.photoIndicatorActive,
+                      ]}
+                    />
+                  ))}
+                </View>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`See all ${gymPhotos.length} photos`}
+                  onPress={openGallery}
+                  style={styles.seePhotosButton}
+                >
+                  <MaterialIcons name="photo-library" size={20} color="#FFFFFF" />
+                  <Text style={styles.seePhotosText}>See all photos</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </View>
         ) : (
           <View style={styles.photoPlaceholder}>
+            <Pressable
+              style={[styles.back, { backgroundColor: theme.card }]}
+              onPress={goBack}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <MaterialIcons name="arrow-back-ios" size={22} color={theme.foreground} style={{ left: 3 }} />
+            </Pressable>
             <Text style={styles.photoPlaceholderText}>No photos</Text>
           </View>
         )}
 
+        <Modal
+          visible={galleryOpen}
+          animationType="slide"
+          presentationStyle="fullScreen"
+          onRequestClose={() => setGalleryOpen(false)}
+        >
+          <View style={styles.galleryScreen}>
+            <View style={styles.galleryHeader}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close photo gallery"
+                onPress={() => setGalleryOpen(false)}
+                style={styles.galleryCloseButton}
+              >
+                <MaterialIcons name="close" size={26} color="#FFFFFF" />
+              </TouchableOpacity>
+              <Text style={styles.galleryCount}>
+                {activePhotoIndex + 1} / {gymPhotos.length}
+              </Text>
+              <View style={styles.galleryHeaderSpacer} />
+            </View>
+            <ScrollView
+              style={styles.galleryScroller}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              contentOffset={{ x: activePhotoIndex * width, y: 0 }}
+              onMomentumScrollEnd={(event) => {
+                const index = Math.round(event.nativeEvent.contentOffset.x / width);
+                setActivePhotoIndex(index);
+              }}
+            >
+              {gymPhotos.map((photo, index) => (
+                <View key={`${index}-${photo}`} style={styles.galleryPhotoPage}>
+                  <ExpoImage
+                    source={{ uri: photo }}
+                    style={styles.galleryPhoto}
+                    contentFit="contain"
+                    accessibilityLabel={`${gym.name} photo ${index + 1}`}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </Modal>
+
         <View style={styles.content}>
           {/* ── Gym Info ── */}
-          <Text style={styles.gymName}>{gym.name}</Text>
-          <Text style={styles.address}>{gym.address}</Text>
-          {typeof gym.latitude === "number" &&
-          Number.isFinite(gym.latitude) &&
-          typeof gym.longitude === "number" &&
-          Number.isFinite(gym.longitude) ? (
-            <TouchableOpacity
-              accessibilityRole="link"
-              accessibilityLabel={"Open " + gym.name + " in Google Maps"}
-              onPress={() => void openGymLocation()}
-              style={styles.locationButton}
+          <View style={styles.gymHeadingRow}>
+            <Text style={styles.gymName}>{gym.name}</Text>
+            <View
+              style={[
+                styles.openStatus,
+                !isOpenNow(gym.openingTime, gym.closingTime) && styles.closedStatus,
+              ]}
             >
-              <MaterialIcons name="location-on" size={19} color={theme.primary} />
-              <Text style={styles.locationButtonText}>Open exact location in Google Maps</Text>
-              <MaterialIcons name="open-in-new" size={17} color={theme.primary} />
-            </TouchableOpacity>
-          ) : (
-            <Text style={styles.locationUnavailable}>Map coordinates are not available for this gym yet.</Text>
-          )}
-
-          <View style={styles.infoRow}>
-            <View style={styles.infoChip}>
-              <Text style={styles.infoChipText}>
-                🕐 {formatTimeAmPm(gym.openingTime)} – {formatTimeAmPm(gym.closingTime)}
-              </Text>
-            </View>
-            <View style={styles.infoChip}>
-              <Text style={styles.infoChipText}>
-                👥 Capacity: {gym.capacity}
+              <Text
+                style={[
+                  styles.openStatusText,
+                  !isOpenNow(gym.openingTime, gym.closingTime) && styles.closedStatusText,
+                ]}
+              >
+                {isOpenNow(gym.openingTime, gym.closingTime) ? "Open now" : "Closed"}
               </Text>
             </View>
           </View>
+          <View style={styles.gymMetaRow}>
+            {hasGymCoordinates ? (
+              <TouchableOpacity
+                accessibilityRole="link"
+                accessibilityLabel={"Open " + gym.name + " in Google Maps"}
+                onPress={() => void openGymLocation()}
+                style={styles.gymMetaItem}
+              >
+                <MaterialIcons name="location-on" size={19} color={theme.muted} />
+                <Text style={styles.gymMetaText} numberOfLines={1}>{gym.address}</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.gymMetaItem}>
+                <MaterialIcons name="location-on" size={19} color={theme.muted} />
+                <Text style={styles.gymMetaText} numberOfLines={1}>{gym.address}</Text>
+              </View>
+            )}
+            <View style={styles.gymMetaItem}>
+              <MaterialIcons name="schedule" size={19} color={theme.muted} />
+              <Text style={styles.gymMetaText}>
+                {formatTimeAmPm(gym.openingTime)} – {formatTimeAmPm(gym.closingTime)}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.capacityText}>Capacity: {gym.capacity}</Text>
 
-          {/* ── Amenities ── */}
           {gym.amenities.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Amenities</Text>
+              <Text style={styles.amenitiesTitle}>Amenities</Text>
               <View style={styles.chipRow}>
                 {gym.amenities.map((item) => (
                   <View key={item} style={styles.amenityTag}>
@@ -338,8 +450,8 @@ export default function GymDetailScreen() {
 
           {/* ── Package Selection ── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Choose a Package</Text>
-            {gym.packages?.filter((p) => p.isActive).length === 0 ? (
+            <Text style={styles.sectionTitle}>PACKAGE</Text>
+            {!gym.packages?.some((p) => p.isActive) ? (
               <Text style={styles.emptyText}>No packages available</Text>
             ) : (
               gym.packages
@@ -358,7 +470,7 @@ export default function GymDetailScreen() {
                       <View style={styles.packageHeader}>
                         <Text style={styles.packageName}>{pkg.name}</Text>
                         <Text style={styles.packagePrice}>
-                          ETB {pkg.price.toFixed(2)}
+                          ETB {pkg.price.toLocaleString()}
                         </Text>
                       </View>
                       <Text style={styles.packageMeta}>
@@ -383,8 +495,8 @@ export default function GymDetailScreen() {
 
           {/* ── Booking type comes after package selection ── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Booking type</Text>
-            <View style={styles.chipRow}>
+            <Text style={styles.sectionTitle}>BOOKING TYPE</Text>
+            <View style={styles.bookingTypeTrack}>
               {(["SINGLE", "GROUP"] as const).map((type) => {
                 const selected = bookingType === type;
                 const disabled =
@@ -403,14 +515,14 @@ export default function GymDetailScreen() {
                       else setHeadcount((count) => Math.max(2, count));
                     }}
                     style={[
-                      styles.bookingTypeChip,
+                      styles.bookingTypeOption,
                       selected && styles.bookingTypeChipSelected,
                       disabled && styles.disabled,
                     ]}
                   >
                     <Text
                       style={[
-                        styles.durationText,
+                        styles.bookingTypeText,
                         selected && styles.selectedChipText,
                       ]}
                     >
@@ -464,7 +576,7 @@ export default function GymDetailScreen() {
 
           {/* ── Date Selection ── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Select Date</Text>
+            <Text style={styles.sectionTitle}>DATE</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {days.map((day, i) => {
                 const isSelected = isSameDay(day, selectedDate);
@@ -501,10 +613,12 @@ export default function GymDetailScreen() {
 
           {/* ── Check-in Time ── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Check-in Time</Text>
+            <Text style={styles.timeSectionTitle}>Check-in Time</Text>
             {(["AM", "PM"] as const).map((period) => {
               const periodTimes = checkInTimes.filter((time) =>
-                period === "AM" ? Number(time.slice(0, 2)) < 12 : Number(time.slice(0, 2)) >= 12,
+                period === "AM"
+                  ? Number(time.slice(0, 2)) < 12
+                  : Number(time.slice(0, 2)) >= 12,
               );
               if (periodTimes.length === 0) return null;
               return (
@@ -637,15 +751,16 @@ export default function GymDetailScreen() {
 
       {/* ── Fixed Book Now Footer ── */}
       <View style={styles.footer}>
-        {/* Summary line — shows when enough is selected */}
-        {selectedPackage && checkInTime && checkOutTime && (
-          <Text style={styles.footerSummary}>
-            {selectedPackage.name} · {formatTimeAmPm(checkInTime)} → {formatTimeAmPm(checkOutTime)}
-            {bookingType === "GROUP"
-              ? ` · ${headcount} people · Price at checkout`
-              : ` · ETB ${selectedPackage.price.toFixed(2)}`}
+        <View style={styles.footerTotal}>
+          <Text style={styles.footerTotalLabel}>Total</Text>
+          <Text style={styles.footerTotalValue}>
+            {selectedPackage && bookingType === "SINGLE"
+              ? `ETB ${selectedPackage.price.toLocaleString()}`
+              : selectedPackage
+                ? "At checkout"
+                : "—"}
           </Text>
-        )}
+        </View>
         <TouchableOpacity
           onPress={availabilityError ? handleRetryAvailability : handleBookNow}
           disabled={!canBook && !availabilityError}
@@ -654,7 +769,9 @@ export default function GymDetailScreen() {
             !canBook && !availabilityError && styles.bookBtnDisabled,
           ]}
         >
-          <Text style={styles.bookBtnText}>{bookBtnLabel()}</Text>
+          <Text style={styles.bookBtnText}>
+            {availabilityError ? "Retry" : "Continue"}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -707,10 +824,61 @@ const createStyles = (theme: ThemePalette) =>
     },
 
     // Photos
-    photo: { width, height: 260 },
+    photoDeck: { width, height: PHOTO_HEIGHT, position: "relative" },
+    photoScroller: { width, height: PHOTO_HEIGHT },
+    photo: { width, height: PHOTO_HEIGHT, backgroundColor: theme.skeleton },
+    photoDeckFooter: {
+      position: "absolute",
+      left: 16,
+      right: 16,
+      bottom: 14,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    photoIndicators: { flexDirection: "row", alignItems: "center", gap: 5 },
+    photoIndicator: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: "rgba(255,255,255,0.6)",
+    },
+    photoIndicatorActive: {
+      width: 18,
+      backgroundColor: "#FFFFFF",
+    },
+    seePhotosButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: "#111827",
+      borderRadius: 24,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+    },
+    seePhotosText: { color: "#FFFFFF", fontSize: 14, fontWeight: "600" },
+    galleryScreen: { flex: 1, backgroundColor: "#05070B" },
+    galleryHeader: {
+      height: 64,
+      paddingHorizontal: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    galleryCloseButton: { width: 40, height: 40, justifyContent: "center" },
+    galleryCount: { color: "#FFFFFF", fontSize: 16, fontWeight: "600" },
+    galleryHeaderSpacer: { width: 40 },
+    galleryScroller: { flex: 1 },
+    galleryPhotoPage: {
+      width,
+      height: Dimensions.get("window").height - 64,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    galleryPhoto: { width, height: Dimensions.get("window").height - 64 },
     photoPlaceholder: {
       width,
-      height: 200,
+      height: PHOTO_HEIGHT,
       backgroundColor: theme.input,
       justifyContent: "center",
       alignItems: "center",
@@ -718,47 +886,49 @@ const createStyles = (theme: ThemePalette) =>
     photoPlaceholderText: { color: theme.subtle },
 
     // Content
-    content: { padding: 20 },
+    content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
+    gymHeadingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
     gymName: {
       fontSize: 24,
       fontWeight: "700",
       color: theme.foreground,
-      marginBottom: 6,
+      flex: 1,
     },
-    address: { fontSize: 14, color: theme.muted, marginBottom: 12 },
-    locationButton: {
-      alignSelf: "flex-start",
+    openStatus: {
+      borderRadius: 22,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      backgroundColor: theme.success + "22",
+    },
+    closedStatus: { backgroundColor: theme.error + "22" },
+    openStatusText: { color: theme.success, fontSize: 14, fontWeight: "600" },
+    closedStatusText: { color: theme.error },
+    gymMetaRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 7,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      marginBottom: 14,
-      borderWidth: 1,
-      borderColor: theme.primary,
-      borderRadius: 10,
+      flexWrap: "wrap",
+      gap: 14,
+      marginTop: 7,
     },
-    locationButtonText: {
-      color: theme.primary,
-      fontSize: 14,
-      fontWeight: "600",
+    gymMetaItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      maxWidth: "100%",
     },
-    locationUnavailable: {
+    gymMetaText: {
       color: theme.muted,
-      fontSize: 13,
-      marginBottom: 14,
+      fontSize: 14,
     },
-    infoRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-    infoChip: {
-      backgroundColor: theme.input,
-      borderRadius: 20,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    infoChipText: { fontSize: 13, color: theme.foreground },
+    capacityText: { color: theme.muted, fontSize: 12, marginTop: 5 },
 
     // Section
-    section: { marginTop: 28 },
+    section: { marginTop: 22 },
     sectionTitleRow: {
       flexDirection: "row",
       justifyContent: "space-between",
@@ -766,6 +936,19 @@ const createStyles = (theme: ThemePalette) =>
       marginBottom: 12,
     },
     sectionTitle: {
+      fontSize: 13,
+      fontWeight: "700",
+      letterSpacing: 0.5,
+      color: theme.muted,
+      marginBottom: 10,
+    },
+    amenitiesTitle: {
+      fontSize: 16,
+      fontWeight: "600",
+      color: theme.foreground,
+      marginBottom: 12,
+    },
+    timeSectionTitle: {
       fontSize: 16,
       fontWeight: "600",
       color: theme.foreground,
@@ -775,13 +958,26 @@ const createStyles = (theme: ThemePalette) =>
     emptyText: { color: theme.subtle, fontSize: 14 },
 
     chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    bookingTypeChip: {
-      paddingHorizontal: 18,
-      paddingVertical: 10,
-      borderRadius: 10,
+    bookingTypeTrack: {
+      flexDirection: "row",
+      padding: 4,
       borderWidth: 1,
       borderColor: theme.border,
+      borderRadius: 18,
+      backgroundColor: theme.card,
+      gap: 4,
+    },
+    bookingTypeOption: {
+      flex: 1,
+      paddingVertical: 12,
+      borderRadius: 14,
       alignItems: "center",
+      justifyContent: "center",
+    },
+    bookingTypeText: {
+      fontSize: 15,
+      color: theme.foreground,
+      fontWeight: "600",
     },
     bookingTypeChipSelected: {
       backgroundColor: theme.primary,
@@ -839,13 +1035,16 @@ const createStyles = (theme: ThemePalette) =>
     packageCard: {
       borderWidth: 1,
       borderColor: theme.border,
-      borderRadius: 12,
-      padding: 16,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
       marginBottom: 12,
+      backgroundColor: theme.card,
     },
     packageCardSelected: {
       borderColor: theme.primary,
-      backgroundColor: theme.input,
+      backgroundColor: theme.card,
+      borderWidth: 2,
     },
     packageHeader: {
       flexDirection: "row",
@@ -854,7 +1053,7 @@ const createStyles = (theme: ThemePalette) =>
       marginBottom: 4,
     },
     packageName: { fontSize: 16, fontWeight: "600", color: theme.foreground },
-    packagePrice: { fontSize: 16, fontWeight: "700", color: theme.foreground },
+    packagePrice: { fontSize: 16, fontWeight: "700", color: theme.primary },
     packageMeta: { fontSize: 13, color: theme.muted, marginBottom: 4 },
     packageBenefits: { fontSize: 13, color: theme.muted, marginTop: 4 },
     selectedLabel: {
@@ -867,25 +1066,30 @@ const createStyles = (theme: ThemePalette) =>
     // Date chips
     dayChip: {
       alignItems: "center",
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 12,
+      paddingHorizontal: 8,
+      paddingVertical: 12,
+      borderRadius: 18,
       borderWidth: 1,
       borderColor: theme.border,
       marginRight: 8,
-      minWidth: 52,
+      width: Math.max(48, (width - 80) / 6),
     },
     dayChipSelected: {
       backgroundColor: theme.primary,
       borderColor: theme.primary,
     },
-    dayLabel: { fontSize: 11, color: theme.muted, marginBottom: 2 },
-    dayNumber: { fontSize: 16, fontWeight: "600", color: theme.foreground },
-    selectedChipText: { color: theme.card },
+    dayLabel: { fontSize: 12, color: theme.foreground, marginBottom: 2 },
+    dayNumber: { fontSize: 18, fontWeight: "700", color: theme.foreground },
+    selectedChipText: { color: "#FFFFFF" },
 
     // Check-in time chips
     timePeriodGroup: { marginBottom: 12, gap: 7 },
-    timePeriodLabel: { color: theme.muted, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 },
+    timePeriodLabel: {
+      color: theme.muted,
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 0.5,
+    },
     timeChip: {
       paddingHorizontal: 16,
       paddingVertical: 10,
@@ -894,6 +1098,7 @@ const createStyles = (theme: ThemePalette) =>
       borderColor: theme.border,
       marginRight: 8,
       alignItems: "center",
+      backgroundColor: theme.background,
     },
     timeChipSelected: {
       backgroundColor: theme.primary,
@@ -980,19 +1185,21 @@ const createStyles = (theme: ThemePalette) =>
       right: 0,
       backgroundColor: theme.card,
       padding: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
       borderTopWidth: 1,
       borderTopColor: theme.border,
     },
-    footerSummary: {
-      fontSize: 12,
-      color: theme.muted,
-      textAlign: "center",
-      marginBottom: 8,
-    },
+    footerTotal: { minWidth: 92 },
+    footerTotalLabel: { color: theme.muted, fontSize: 13, marginBottom: 2 },
+    footerTotalValue: { color: theme.foreground, fontSize: 18, fontWeight: "700" },
     bookBtn: {
+      flex: 1,
       backgroundColor: theme.primary,
-      borderRadius: 12,
-      padding: 16,
+      borderRadius: 18,
+      paddingVertical: 19,
+      paddingHorizontal: 10,
       alignItems: "center",
     },
     bookBtnDisabled: { backgroundColor: theme.subtle },

@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   View,
   Image,
+  Pressable,
 } from "react-native";
 import { useState } from "react";
 import { User } from "../../types/user.types";
@@ -26,7 +27,7 @@ const ProfilePicture = ({
   user,
   profileLoading,
 }: props) => {
-  const { isDark, mode, theme } = useTheme();
+  const { mode, theme } = useTheme();
   const { error, success, uploading, uploadImage } = useUpload();
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const photoUri = previewUri ?? user?.photoUrl;
@@ -69,121 +70,85 @@ const ProfilePicture = ({
   return (
     <Modal
       visible
-      animationType="slide"
+      transparent
+      animationType="fade"
       onRequestClose={onClose}
-      style={{
-        backgroundColor: theme.background,
-        marginTop: 400,
-      }}
+      statusBarTranslucent
     >
-      <View>
-        {/* Close Button */}
-        <TouchableOpacity onPress={onClose} style={styles.modalClose}>
-          <Text style={{ fontSize: 24, color: isDark ? "#fff" : "#111" }}>
-            ✕
-          </Text>
-        </TouchableOpacity>
-
-        {/* Avatar */}
-        <View style={styles.avatarSection}>
-          <View style={{ marginBottom: 20 }}>
-            {photoUri ? (
-              <Image
-                source={{ uri: photoUri }}
-                style={{ width: 200, height: 200, borderRadius: 50 }}
-              />
-            ) : (
-              <View style={styles.avatarPlaceholder}>
-                <Text style={[styles.avatarInitial, { color: theme.primary }]}>
-                  {user?.name?.charAt(0).toLocaleUpperCase() ?? "U"}
-                </Text>
-              </View>
-            )}
+      <View style={styles.overlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close photo dialog" onPress={onClose} style={StyleSheet.absoluteFill} />
+        <View style={[styles.dialog, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={styles.modalClose}>
+            <Text style={{ fontSize: 22, color: theme.muted }}>×</Text>
+          </TouchableOpacity>
+          <View style={styles.avatarSection}>
+            <View style={{ marginBottom: 16 }}>
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} style={styles.previewAvatar} />
+              ) : (
+                <View style={[styles.avatarPlaceholder, { backgroundColor: `${theme.primary}18` }]}>
+                  <Text style={[styles.avatarInitial, { color: theme.primary }]}>
+                    {user?.name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "U"}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.avatarName, { color: theme.foreground }]}>
+              {user?.name}
+            </Text>
+            <Text style={[styles.avatarEmail, { color: theme.muted }]}>
+              {user?.email}
+            </Text>
           </View>
-          <Text style={[styles.avatarName, { color: theme.foreground }]}>
-            {user?.name}
-          </Text>
-          <Text style={[styles.avatarEmail, { color: theme.muted }]}>
-            {user?.email}
-          </Text>
+
+          {success && <Text style={[styles.successText, { color: theme.success }]}>{success}</Text>}
+          {error && <Text style={[styles.errorText, { color: theme.error, textAlign: "center", marginBottom: 8 }]}>{error}</Text>}
+          <Text style={[styles.dialogHint, { color: theme.muted }]}>Choose a clear photo to personalize your profile.</Text>
+          <Button
+            title="Choose photo"
+            mode={mode}
+            onPress={pickImage}
+            loading={uploading || profileLoading}
+            disabled={uploading || profileLoading}
+            variant="primary"
+            style={styles.chooseButton}
+          />
         </View>
-
-        {/* Feedback messages */}
-        {success && (
-          <View
-            style={[styles.successBanner, { backgroundColor: theme.input }]}
-          >
-            <Text style={[styles.successText, { color: theme.success }]}>
-              ✓ {success}
-            </Text>
-          </View>
-        )}
-        {error && (
-          <View style={[styles.errorBanner, { backgroundColor: theme.input }]}>
-            <Text style={[styles.errorText, { color: theme.error }]}>
-              {error}
-            </Text>
-          </View>
-        )}
-        <Button
-          title="Change Profile"
-          mode={mode}
-          onPress={pickImage}
-          loading={uploading || profileLoading}
-          disabled={uploading || profileLoading}
-          variant="primary"
-          style={{ width: "75%", alignSelf: "center", borderRadius: 50 }}
-        />
       </View>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  open: {
-    display: "contents",
-    position: "absolute",
-    justifyContent: "center",
-    textAlign: "center",
-    alignItems: "center",
-    height: "100%",
-  },
-  close: {
-    display: "none",
-  },
+  overlay: { flex: 1, backgroundColor: "rgba(15, 23, 42, 0.48)", justifyContent: "center", alignItems: "center", padding: 24 },
+  dialog: { width: "100%", maxWidth: 360, borderRadius: 22, borderWidth: 1, paddingHorizontal: 22, paddingTop: 24, paddingBottom: 22, position: "relative" },
   modalClose: {
     position: "absolute",
-    top: 20,
-    right: 20,
+    top: 10,
+    right: 12,
+    zIndex: 1,
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  avatarSection: { alignItems: "center", paddingVertical: 28 },
-  avatarWrapper: { marginBottom: 12 },
-  avatar: { width: 90, height: 90, borderRadius: 45 },
+  avatarSection: { alignItems: "center", paddingTop: 12 },
+  previewAvatar: { width: 144, height: 144, borderRadius: 72 },
   avatarName: { fontSize: 20, fontWeight: "700", marginBottom: 4 },
   avatarEmail: { fontSize: 14 },
   avatarPlaceholder: {
-    width: 200,
-    height: 200,
-    borderRadius: 50,
+    width: 144,
+    height: 144,
+    borderRadius: 72,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#33333322",
   },
-  avatarInitial: { fontSize: 72, fontWeight: "700" },
-  successBanner: {
-    backgroundColor: "#e8f5e9",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 16,
-  },
-  successText: { color: "#2e7d32", fontSize: 14, fontWeight: "500" },
-  errorBanner: {
-    backgroundColor: "#ffebee",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 16,
-  },
-  errorText: { color: "#c62828", fontSize: 14 },
+  avatarInitial: { fontSize: 42, fontWeight: "700" },
+  successText: { fontSize: 13, fontWeight: "600", textAlign: "center", marginBottom: 10 },
+  errorText: { fontSize: 13, fontWeight: "600" },
+  dialogHint: { fontSize: 13, textAlign: "center", lineHeight: 19, marginTop: 12, marginBottom: 18 },
+  chooseButton: { width: "100%", alignSelf: "center", borderRadius: 13 },
 });
 
 export default ProfilePicture;

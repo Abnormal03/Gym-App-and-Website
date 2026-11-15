@@ -26,6 +26,8 @@ export default function NutritionAdvisorPage() {
     "NUTRITION_CONSULTANT",
   );
   const [selectedId, setSelectedId] = useState<number>();
+  const [sort, setSort] = useState("Highest rated");
+  const [randomSelected, setRandomSelected] = useState(false);
   const advisors = providers.map((provider) => ({
     ...provider,
     rating: provider.rating ?? provider.ratingAvg ?? 0,
@@ -34,7 +36,16 @@ export default function NutritionAdvisorPage() {
       provider.specialization ?? provider.specializations?.join(", ") ?? null,
   }));
   const advisor =
-    advisors.find((item) => item.id === selectedId) ?? advisors[0];
+    randomSelected
+      ? undefined
+      : advisors.find((item) => item.id === selectedId) ?? advisors[0];
+  const sortedAdvisors = [...advisors].sort((a, b) => {
+    if (sort === "Most experienced")
+      return (b.experienceYears ?? 0) - (a.experienceYears ?? 0);
+    if (sort === "Specialty")
+      return (a.specialization ?? "").localeCompare(b.specialization ?? "");
+    return b.rating - a.rating;
+  });
   const saveNutritionChoice = useBookingStore(
     (state) => state.saveNutritionChoice,
   );
@@ -45,11 +56,23 @@ export default function NutritionAdvisorPage() {
 
   const router = useRouter();
   useEffect(() => {
-    if (selectedId === undefined && advisors.length > 0)
+    if (!randomSelected && selectedId === undefined && advisors.length > 0)
       setSelectedId(advisors[0].id);
-  }, [selectedId, advisors]);
+  }, [selectedId, advisors, randomSelected]);
 
   const handleFinalize = async () => {
+    if (randomSelected) {
+      try {
+        await clearNutritionChoice();
+        router.push("/booking/new");
+      } catch (error) {
+        Alert.alert(
+          "Unable to save nutrition choice",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      return;
+    }
     if (!advisor) return;
     try {
       await saveNutritionChoice({
@@ -85,25 +108,47 @@ export default function NutritionAdvisorPage() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
-          <ScreenHeader title="Customize Session" />
-
-          <View style={styles.locationRow}>
-            <View
-              style={[styles.locationDot, { backgroundColor: theme.success }]}
-            />
-            <Text style={[styles.location, { color: theme.muted }]}>
-              {gymName ?? "Selected gym"}
+          <ScreenHeader
+            title="Customize session"
+            subtitle={gymName ?? "Selected gym"}
+            hideAccountButton
+            boxedBackButton
+          />
+          <View style={styles.intro}>
+            <Text style={[styles.title, { color: theme.foreground }]}>Nutrition advisor</Text>
+            <Text style={[styles.description, { color: theme.muted }]}>
+              Pick an advisor, or let us match you.
             </Text>
           </View>
 
-          <View>
-            <Text style={[styles.title, { color: theme.foreground }]}>
-              Add Nutrition Advisor
-            </Text>
-            <Text style={{ color: theme.muted, paddingHorizontal: 40 }}>
-              Price will be determined at checkout.
-            </Text>
-          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filters}
+          >
+            {["Highest rated", "Most experienced", "Specialty"].map((item) => {
+              const active = sort === item;
+              return (
+                <Pressable
+                  key={item}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setSort(item)}
+                  style={[
+                    styles.filter,
+                    {
+                      backgroundColor: active ? theme.primary : theme.card,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.filterText, { color: active ? "#FFFFFF" : theme.foreground }]}>
+                    {item}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           {loading ? (
             <SkeletonCards theme={theme} rows={3} variant="provider" />
@@ -126,7 +171,35 @@ export default function NutritionAdvisorPage() {
             </View>
           ) : (
             <View style={styles.advisorList}>
-              {advisors.map((item) => {
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel="Random match. We assign the best available advisor for your time slot."
+                accessibilityState={{ selected: randomSelected }}
+                onPress={() => {
+                  setRandomSelected(true);
+                  setSelectedId(undefined);
+                }}
+                style={[
+                  styles.randomCard,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: randomSelected ? theme.primary : theme.muted,
+                  },
+                  !randomSelected && styles.randomCardUnselected,
+                ]}
+              >
+                <View style={[styles.randomIcon, { backgroundColor: mode === "dark" ? "#263553" : "#E8EEFF" }]}>
+                  <MaterialIcons name="shuffle" size={28} color={theme.primary} />
+                </View>
+                <View style={styles.advisorCopy}>
+                  <Text style={[styles.advisorName, { color: theme.foreground }]}>Random match</Text>
+                  <Text style={[styles.planSubtitle, { color: theme.muted }]}>
+                    We assign the best available advisor for your time slot.
+                  </Text>
+                </View>
+                <SelectionMark selected={randomSelected} theme={theme} />
+              </Pressable>
+              {sortedAdvisors.map((item) => {
                 const selected = item.id === advisor?.id;
                 return (
                   <View
@@ -134,8 +207,8 @@ export default function NutritionAdvisorPage() {
                     style={[
                       styles.advisorCard,
                       {
-                        backgroundColor: theme.input,
-                        borderWidth: selected ? 2 : 1,
+                        backgroundColor: theme.card,
+                        borderWidth: selected ? 1.5 : 1,
                         borderColor: selected ? theme.primary : theme.border,
                       },
                     ]}
@@ -143,8 +216,24 @@ export default function NutritionAdvisorPage() {
                     <Pressable
                       accessibilityRole="radio"
                       accessibilityState={{ selected }}
-                      onPress={() => setSelectedId(item.id)}
-                      style={styles.advisorDetails}
+                      onPress={() => {
+                        setRandomSelected(false);
+                        setSelectedId(item.id);
+                      }}
+                      style={styles.avatarButton}
+                    >
+                      <View style={[styles.avatar, { backgroundColor: mode === "dark" ? "#263553" : "#E8EEFF" }]}>
+                        <Text style={[styles.avatarText, { color: theme.primary }]}>{item.name.charAt(0)}</Text>
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        setRandomSelected(false);
+                        setSelectedId(item.id);
+                      }}
+                      style={styles.advisorCopy}
                     >
                       <Text
                         style={[
@@ -158,26 +247,24 @@ export default function NutritionAdvisorPage() {
                       <Text
                         style={[styles.planSubtitle, { color: theme.muted }]}
                       >
-                        ★ {item.rating.toFixed(2)} ·{" "}
                         {item.specialization ?? "Nutrition consultant"}
                       </Text>
-                      <Text
-                        style={[styles.planSubtitle, { color: theme.muted }]}
-                      >
-                        {item.experienceYears === null
-                          ? "Experience not provided"
-                          : String(item.experienceYears) + " yrs exp"}
+                      <Text style={[styles.planSubtitle, { color: theme.muted }]}>
+                        ☆ {item.rating.toFixed(2)} · {item.experienceYears === null ? "Experience not listed" : `${item.experienceYears} yrs experience`}
                       </Text>
                     </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`View ${item.name}'s profile`}
-                      hitSlop={8}
-                      onPress={() => router.push(`/nutrition-consultant/${item.id}`)}
-                      style={styles.profileButton}
-                    >
-                      <MaterialIcons name="open-in-new" size={20} color={theme.primary} />
-                    </Pressable>
+                    <View style={styles.advisorActions}>
+                      <SelectionMark selected={selected} theme={theme} />
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`View ${item.name}'s profile`}
+                        hitSlop={8}
+                        onPress={() => router.push(`/nutrition-consultant/${item.id}`)}
+                        style={styles.profileButton}
+                      >
+                        <MaterialIcons name="open-in-new" size={18} color={theme.primary} />
+                      </Pressable>
+                    </View>
                   </View>
                 );
               })}
@@ -185,12 +272,12 @@ export default function NutritionAdvisorPage() {
           )}
         </ScrollView>
 
-        <View style={[styles.bottom, { backgroundColor: theme.background }]}>
+        <View style={[styles.bottom, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
           <Button
             mode={mode}
-            title={"Add Advisor"}
+            title={randomSelected ? "Match me with an advisor" : "Add advisor"}
             onPress={handleFinalize}
-            disabled={!advisor || loading}
+            disabled={(!advisor && !randomSelected) || loading}
             textStyle={{ fontWeight: "500" }}
             style={styles.finalize}
           />
@@ -205,10 +292,38 @@ export default function NutritionAdvisorPage() {
   );
 }
 
+function SelectionMark({ selected, theme }: { selected: boolean; theme: any }) {
+  return (
+    <View
+      style={[
+        styles.radio,
+        {
+          backgroundColor: selected ? theme.primary : "transparent",
+          borderColor: selected ? theme.primary : theme.border,
+        },
+      ]}
+    >
+      {selected ? <MaterialIcons name="check" size={16} color="#FFFFFF" /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   screen: { flex: 1, width: "100%", maxWidth: 520, alignSelf: "center" },
-  content: { paddingBottom: 170 },
+  content: { paddingBottom: 180 },
+  intro: { marginHorizontal: 20, marginTop: 20, marginBottom: 8 },
+  description: { fontSize: 15, lineHeight: 21 },
+  filters: { paddingHorizontal: 20, gap: 8, paddingVertical: 14 },
+  filter: {
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 38,
+    justifyContent: "center",
+  },
+  filterText: { fontSize: 13, fontWeight: "500" },
   locationRow: {
     marginHorizontal: 39,
     marginTop: 14,
@@ -273,17 +388,44 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1,
   },
-  advisorList: { gap: 12, marginHorizontal: 24, marginTop: 16 },
+  advisorList: { gap: 12, marginHorizontal: 20, marginTop: 16 },
   emptyState: { marginHorizontal: 39, marginTop: 24, padding: 16 },
   advisorCard: {
-    minHeight: 110,
-    borderRadius: 15,
-    padding: 18,
+    minHeight: 100,
+    borderRadius: 18,
+    padding: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 15,
+    gap: 12,
   },
-  advisorDetails: { flex: 1, gap: 6 },
+  randomCard: {
+    minHeight: 90,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  randomCardUnselected: { borderStyle: "dashed" },
+  randomIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarButton: { alignItems: "center", justifyContent: "center" },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { fontSize: 22, fontWeight: "600" },
+  advisorCopy: { flex: 1, gap: 4 },
+  advisorActions: { alignItems: "center", justifyContent: "center", gap: 2 },
   profileButton: {
     width: 38,
     height: 38,
@@ -340,13 +482,14 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 39,
-    paddingTop: 18,
-    paddingBottom: 19,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+    borderTopWidth: 1,
   },
   finalize: {
-    minHeight: 60,
-    borderRadius: 14,
+    minHeight: 64,
+    borderRadius: 18,
   },
   skip: { textAlign: "center", marginTop: 16, fontSize: 15 },
 });

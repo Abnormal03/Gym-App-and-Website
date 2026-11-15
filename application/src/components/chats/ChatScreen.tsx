@@ -12,7 +12,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  UIManager,
   View,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -25,9 +24,6 @@ import { ChatMessage } from "../../types/chat.types";
 import { providerService } from "../../services/provider.service";
 import { sessionService } from "../../services/session.service";
 import type { ProviderSession } from "../../types/session.types";
-
-if (Platform.OS === "android")
-  UIManager.setLayoutAnimationEnabledExperimental?.(true);
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();

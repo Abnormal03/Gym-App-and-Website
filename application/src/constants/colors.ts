@@ -11,6 +11,10 @@ export type ThemePalette = {
   primaryHover: string;
   success: string;
   error: string;
+  soft: string;
+  star: string;
+  starBackground: string;
+  starText: string;
 };
 
 export const colors: Record<string, ThemePalette> = {
@@ -27,6 +31,10 @@ export const colors: Record<string, ThemePalette> = {
     primaryHover: '#1F47CD',
     success: '#00855E',
     error: '#F06461',
+    soft: '#E6EDFF',
+    star: '#B7791F',
+    starBackground: '#FEF3C7',
+    starText: '#8A5A0B',
   },
   dark: {
     background: '#0B0F16',
@@ -41,6 +49,10 @@ export const colors: Record<string, ThemePalette> = {
     primaryHover: '#5576FF',
     success: '#00D99A',
     error: '#FF8279',
+    soft: '#1B2A45',
+    star: '#F4C66A',
+    starBackground: '#3A2F1A',
+    starText: '#F4C66A',
   },
 };
 
