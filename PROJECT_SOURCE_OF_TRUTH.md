@@ -106,7 +106,7 @@ No ordering or release commitment has been agreed. Work will be taken one item a
 3. **Customizable individual gym websites** — customization scope, URL/domain model, templates, publication controls, and gym data visibility are undecided.
 4. **Trainer payment options** — direct payment from member to trainer and indirect payment through a gym are requested. Collection, settlement, fees, refunds, receipts, and payout responsibilities need decisions.
 5. **Trainer video sharing with clients** — upload/hosting, access control, retention, size/format limits, and moderation need decisions.
-6. **Admin profile update** — existing admin profile read and profile UI are present; confirm which fields may be edited and whether this feature means extending the current flow.
+6. **Admin profile update** — **Contract agreed; implementation in progress.** A gym admin may update only their own display name. Email remains immutable because it is the login identifier. Password changes are outside this feature and remain on a separate account-security path. The `GymAdmin` model has no phone field, so this feature does not add one. No database migration is needed. The web profile UI exposes name editing; backend authorization derives the admin ID from the authenticated token, rejects unknown fields, validates trimmed names to 2–100 characters, and returns the existing admin response envelope with the updated profile. Acceptance: authorized admin can save a valid name and see it after reload; invalid names and attempts to alter email/password/other fields are rejected; unauthenticated or non-admin callers cannot update it; another admin's profile cannot be targeted; existing profile reads remain compatible.
 7. **Super admin supervision and approval** — new platform-level role and scope requested. Approval targets, separation from gym-admin authority, audit trail, and recovery/security requirements are undecided.
 8. **Trainer relationship types** — support and distinguish:
    - **Private Trainer:** trainer independently selected and hired by a member.
@@ -116,6 +116,18 @@ No ordering or release commitment has been agreed. Work will be taken one item a
 These are separate dimensions: “private” and “gym-assigned” describe how a trainer/member relationship starts; “independent” describes trainer onboarding/affiliation. One trainer may be independent and privately hired. The team must decide whether an independently registered trainer can also be assigned by a gym, and whether a private hire can involve a gym-affiliated trainer, before finalizing the data model.
 
 ## Feature contract and decision record
+
+### Feature: Admin profile update
+
+- **Status:** Contract agreed; implementation in progress
+- **User problem and outcome:** Gym admins can correct their own display name from the existing profile page.
+- **Scope:** Update the authenticated admin's name only. Keep email read-only; exclude password, phone, role, and gym ownership. No schema migration.
+- **API/data contract:** Add an authenticated `PATCH /api/admin/profile` endpoint guarded by `GYM_ADMIN`. The server obtains the admin ID from the verified token, accepts only `{ "name": "..." }`, trims it, validates 2–100 characters, and returns `{ success: true, admin }` with `id`, `name`, `email`, and `createdAt`. Existing `GET /api/admin/profile` remains unchanged.
+- **Authorization and validation:** No caller-supplied admin ID. Strict request validation rejects extra fields, including email and password. Missing admin returns 404; invalid input follows the backend's established validation error envelope.
+- **Acceptance criteria:** A valid name is saved and persists on reload; invalid/blank/too-long names and attempts to change email/password are rejected; unauthenticated and non-admin requests are denied; a caller cannot target another admin; existing profile reads remain compatible.
+- **Affected clients:** Web admin profile only. Mobile has no admin profile surface. Backend is authoritative; no mobile or database change.
+- **Decision owner / due date:** Project owner agreed name-only scope on 2026-11-20.
+- **Implementation references:** Pending implementation commits for `gym-backend` and `gym-website`.
 
 Copy this section for each feature before implementation. Keep the record in this document or link to a versioned design document from it.
 
