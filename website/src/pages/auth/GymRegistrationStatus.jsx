@@ -1,0 +1,10 @@
+import { Link } from 'react-router-dom';
+import { Clock3, XCircle } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { gymsApi } from '../../api/gyms.api';
+import { useAsync } from '../../hooks/useAsync';
+import { PageHeader, Card } from '../../components/common/Layout';
+import { ErrorState, SkeletonList } from '../../components/common/states';
+import Button from '../../components/common/Button';
+import { formatDate } from '../../utils/format';
+export default function GymRegistrationStatus(){const {logout}=useAuth();const state=useAsync(()=>gymsApi.myRegistration(),[]);if(state.loading&&!state.data)return <main className="mx-auto max-w-2xl p-6"><SkeletonList rows={3}/></main>;if(state.error)return <main className="mx-auto max-w-2xl p-6"><ErrorState error={state.error} onRetry={state.reload}/></main>;const r=state.data.registration;const rejected=r.status==='REJECTED';return <main className="mx-auto max-w-2xl space-y-5 p-6"><PageHeader title="Gym application status" subtitle="Your gym must be approved before its listing and admin tools become available."/><Card><div className="flex items-start gap-4"><span className={`rounded-full p-3 ${rejected?'bg-red-50 text-red-600':'bg-amber-50 text-amber-600'}`}>{rejected?<XCircle/>:<Clock3/>}</span><div><h2 className="text-xl font-semibold">{r.name}</h2><p className="mt-1 font-medium">{rejected?'Application rejected':'Waiting for review'}</p><p className="mt-2 text-sm text-ink-500">Submitted {formatDate(r.submittedAt)}</p>{r.decisionReason&&<p className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-800"><strong>Reason:</strong> {r.decisionReason}</p>}{rejected&&<p className="mt-3 text-sm text-ink-600">Contact platform support if you need to correct or resubmit this application.</p>}</div></div><div className="mt-6 flex justify-end"><Button variant="secondary" onClick={logout}>Sign out</Button></div></Card><Link to="/" className="block text-center text-sm text-brand hover:underline">Back to home</Link></main>}

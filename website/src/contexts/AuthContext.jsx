@@ -9,7 +9,7 @@ const AuthContext = createContext(null);
 /** Turn each login response into the same { token, role, user, mustChangePassword } shape. */
 function parseLogin(kind, res) {
   if (kind === 'member') return { token: res.token, role: 'MEMBER', user: res.user, mustChangePassword: false };
-  if (kind === 'admin') return { token: res.token, role: 'GYM_ADMIN', user: res.admin, mustChangePassword: false };
+  if (kind === 'admin') return { token: res.token, role: res.admin?.role || 'GYM_ADMIN', user: res.admin, mustChangePassword: false };
   if (kind === 'superAdmin') return { token: res.token, role: 'SUPER_ADMIN', user: res.user, mustChangePassword: false };
   // provider + staff: V2 envelope already unwrapped to { token, mustChangePassword, user }
   return {

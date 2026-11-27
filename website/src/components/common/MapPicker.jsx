@@ -11,7 +11,7 @@ const pin = L.divIcon({
   iconAnchor: [9, 9],
 });
 
-export default function MapPicker({ lat, lng, onPick }) {
+export default function MapPicker({ lat, lng, onPick, variant = 'default', hideHint = false }) {
   const el = useRef(null);
   const map = useRef(null);
   const marker = useRef(null);
@@ -63,16 +63,27 @@ export default function MapPicker({ lat, lng, onPick }) {
     });
   };
 
+  const isBlue = variant === 'blue';
+
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-sm font-medium text-ink-700">Location on map</span>
-        <button type="button" onClick={useMyLocation} className="inline-flex items-center gap-1 text-sm text-brand hover:underline">
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className={`text-sm font-medium ${isBlue ? 'text-slate-800' : 'text-ink-700'}`}>Location on map</span>
+        <button
+          type="button"
+          onClick={useMyLocation}
+          className={`inline-flex items-center gap-1.5 text-sm font-medium hover:underline ${isBlue ? 'text-[#1649E5]' : 'text-brand'}`}
+        >
           <LocateFixed className="h-4 w-4" aria-hidden="true" /> Use my location
         </button>
       </div>
-      <div ref={el} className="isolate z-0 h-64 w-full overflow-hidden rounded-md border border-ink-200" />
-      <p className="mt-1 text-sm text-ink-500">Click the map to place the gym. Latitude and longitude fill in automatically.</p>
+      <div
+        ref={el}
+        className={`isolate z-0 w-full overflow-hidden border ${isBlue ? 'h-56 rounded-xl border-slate-200 bg-[#E2E8F0]' : 'h-64 rounded-md border-ink-200'}`}
+      />
+      {!hideHint && (
+        <p className="mt-1 text-sm text-ink-500">Click the map to place the gym. Latitude and longitude fill in automatically.</p>
+      )}
     </div>
   );
 }

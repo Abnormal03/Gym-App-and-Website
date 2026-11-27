@@ -40,12 +40,12 @@ function EditNameModal({ initialName, onClose, onSaved }) {
 
 export default function AdminProfile() {
   const profile = useAsync(() => adminApi.profile(), []);
-  const dashboard = useAsync(() => adminApi.dashboard(), []);
   const { gym, gyms } = useAdminGym();
+  const dashboard = useAsync(() => gym ? adminApi.dashboard(gym.id) : Promise.resolve(null), [gym?.id]);
   const bookings = useAsync(() => gym ? bookingsApi.forGym(gym.id) : Promise.resolve([]), [gym?.id]);
   const [editing, setEditing] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
-  const stats = useAsync(() => bookingsApi.stats(), []);
+  const stats = useAsync(() => gym ? bookingsApi.stats(gym.id) : Promise.resolve(null), [gym?.id]);
   const providers = useAsync(() => gym ? providersApi.adminList({ gymId: gym.id, limit: 1 }) : Promise.resolve(null), [gym?.id]);
   const payouts = useAsync(() => adminApi.payouts('PENDING'), []);
   const recent = [...(bookings.data || [])].sort((a,b) => new Date(b.slotStart)-new Date(a.slotStart)).slice(0,4);
@@ -62,7 +62,7 @@ export default function AdminProfile() {
         <Avatar name={profile.data.name} size="lg" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-3"><h2 className="text-2xl font-semibold">{profile.data.name}</h2><span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-medium text-brand">Gym administrator</span></div>
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-ink-500"><span className="inline-flex items-center gap-2"><Mail className="h-4 w-4" />{profile.data.email}</span><span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />Admin since {formatDate(profile.data.createdAt)}</span>{gym && <span className="inline-flex items-center gap-2"><Building2 className="h-4 w-4" />Managing {gym.name}</span>}<span className="inline-flex items-center gap-2"><Shield className="h-4 w-4" />{gyms.length} {gyms.length === 1 ? 'gym' : 'gyms'} on the platform</span></div>
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-ink-500"><span className="inline-flex items-center gap-2"><Mail className="h-4 w-4" />{profile.data.email}</span><span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />Admin since {formatDate(profile.data.createdAt)}</span>{gym && <span className="inline-flex items-center gap-2"><Building2 className="h-4 w-4" />Managing {gym.name}</span>}<span className="inline-flex items-center gap-2"><Shield className="h-4 w-4" />{gyms.length} {gyms.length === 1 ? 'gym' : 'gyms'} managed by you</span></div>
           {savedMessage && <p role="status" className="mt-2 text-sm text-green-700">{savedMessage}</p>}
         </div>
         <Button variant="secondary" icon={Edit3} onClick={() => { setSavedMessage(''); setEditing(true); }}>Edit name</Button>

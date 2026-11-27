@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { CalendarCheck, CreditCard, Building2, Users, Wallet, UserCog } from 'lucide-react';
+import { CalendarCheck, CreditCard, Users, Wallet, UserCog, Gauge } from 'lucide-react';
 import { adminApi } from '../../api/admin.api';
 import { bookingsApi } from '../../api/bookings.api';
 import { providersApi } from '../../api/providers.api';
@@ -13,8 +13,8 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { formatRange } from '../../utils/format';
 
 function Content({ gym }) {
-  const totals = useAsync(() => adminApi.dashboard(), []);
-  const stats = useAsync(() => bookingsApi.stats(), []);
+  const totals = useAsync(() => adminApi.dashboard(gym.id), [gym.id]);
+  const stats = useAsync(() => bookingsApi.stats(gym.id), [gym.id]);
   const providers = useAsync(() => providersApi.adminList({ gymId: gym.id, limit: 1 }), [gym.id]);
   const payouts = useAsync(() => adminApi.payouts('PENDING'), []); // unverified endpoint: card hidden if unavailable
   const bookings = useAsync(() => bookingsApi.forGym(gym.id), [gym.id]);
@@ -29,7 +29,7 @@ function Content({ gym }) {
       <PageHeader title="Overview" subtitle={`Booking and provider details are for ${gym.name}.`} />
       {totals.error && !totals.data ? <ErrorState error={totals.error} onRetry={totals.reload} /> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <StatCard label="Gyms on the platform" value={t.totalGyms} icon={Building2} loading={totals.loading && !totals.data} />
+          <StatCard label="Gym capacity" value={t.capacity ?? gym.capacity} icon={Gauge} loading={totals.loading && !totals.data} />
           <StatCard label="Members" value={t.totalUsers} icon={Users} loading={totals.loading && !totals.data} />
           <StatCard label="Bookings" value={t.totalBookings} hint={stats.data ? `${s.confirmed ?? 0} confirmed · ${s.pending ?? 0} awaiting payment` : undefined} icon={CalendarCheck} loading={totals.loading && !totals.data} />
           <StatCard label="Payments" value={t.totalPayments} icon={CreditCard} loading={totals.loading && !totals.data} />

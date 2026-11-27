@@ -11,6 +11,8 @@ import Landing from './pages/public/Landing';
 import { GymsGate, NotFound, Unauthorized } from './pages/public/Misc';
 import PaymentResult from './pages/public/PaymentResult';
 import Login from './pages/auth/Login';
+import GymRegister from './pages/auth/GymRegister';
+import GymRegistrationStatus from './pages/auth/GymRegistrationStatus';
 import Register from './pages/auth/Register';
 import ForcedPasswordChange from './pages/auth/ForcedPasswordChange';
 
@@ -87,7 +89,10 @@ export default function App() {
           <Route path="unauthorized" element={<Unauthorized />} />
         </Route>
         <Route path="login" element={<Login />} />
+        <Route path="platform-login" element={<Login platformOnly />} />
         <Route path="register" element={<Register />} />
+        <Route path="gym-register" element={<GymRegister />} />
+        <Route element={<ProtectedRoute roles={['GYM_ADMIN_PENDING']} />}><Route path="gym-registration" element={<GymRegistrationStatus />} /></Route>
         <Route path="change-password" element={<ForcedPasswordChange />} />
         {/* Chapa redirects here after payment (backend FRONTEND_URL must point at this app) */}
         <Route path="payment-success" element={<PaymentResult />} />

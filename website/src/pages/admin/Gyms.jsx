@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
-import { Clock, Dumbbell, MapPin, Pencil, Plus, PowerOff, Search, Users } from 'lucide-react';
+import { Clock, Dumbbell, MapPin, Pencil, Plus, PowerOff, Power, Search, Users } from 'lucide-react';
 
 import { gymsApi } from '../../api/gyms.api';
 import { useAdminGym } from '../../contexts/AdminGymContext';
 import { useSubmit } from '../../hooks/useSubmit';
+import { useToast } from '../../contexts/ToastContext';
+import StatusBadge from '../../components/common/StatusBadge';
 
 import Modal, { ConfirmDialog } from '../../components/common/Modal';
 import Button from '../../components/common/Button';
@@ -21,20 +23,25 @@ export default function AdminGyms() {
   const { gyms, loading, error, reload } = useAdminGym();
 
   const [search, setSearch] = useState('');
+  const [activityFilter, setActivityFilter] = useState('all');
   const [form, setForm] = useState(null); // null | 'new' | gym object
-  const [deactivating, setDeactivating] = useState(null);
+  const [changingActivity, setChangingActivity] = useState(null);
   const deactivate = useSubmit();
 
   const query = search.trim().toLowerCase();
-  const filtered = gyms.filter(
-    (g) => (g.name || '').toLowerCase().includes(query) || (g.address || '').toLowerCase().includes(query),
-  );
+  const filtered = gyms.filter((g) => {
+    const matchesQuery = (g.name || '').toLowerCase().includes(query) || (g.address || '').toLowerCase().includes(query);
+    const matchesActivity = activityFilter === 'all' || Boolean(g.isActive) === (activityFilter === 'active');
+    return matchesQuery && matchesActivity;
+  });
 
-  const confirmDeactivate = async () => {
-    // Needs the backend to accept `isActive` on PUT /api/gyms/:id
-    const ok = await deactivate.run(() => gymsApi.update(deactivating.id, { isActive: false }), { success: 'Gym deactivated' });
+  const confirmActivityChange = async () => {
+    const nextActive = !changingActivity.isActive;
+    const ok = await deactivate.run(() => gymsApi.update(changingActivity.id, { isActive: nextActive }), {
+      success: nextActive ? 'Gym reactivated' : 'Gym deactivated',
+    });
     if (ok) {
-      setDeactivating(null);
+      setChangingActivity(null);
       reload();
     }
   };
@@ -49,17 +56,18 @@ export default function AdminGyms() {
         <Button icon={Plus} onClick={() => setForm('new')}>New gym</Button>
       </div>
 
-      <div className="relative">
-        <label htmlFor="gym-search" className="sr-only">Search gyms</label>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
-        <input
-          id="gym-search"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search gyms by name or address"
-          className="input pl-9"
-        />
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <label htmlFor="gym-search" className="sr-only">Search gyms</label>
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
+          <input id="gym-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search gyms by name or address" className="input pl-9" />
+        </div>
+        <label className="sr-only" htmlFor="gym-activity-filter">Filter gyms by status</label>
+        <select id="gym-activity-filter" value={activityFilter} onChange={(e) => setActivityFilter(e.target.value)} className="input sm:w-48">
+          <option value="all">All gyms</option>
+          <option value="active">Active gyms</option>
+          <option value="inactive">Deactivated gyms</option>
+        </select>
       </div>
 
       {loading && !gyms.length && <SkeletonGrid count={3} />}
@@ -68,9 +76,9 @@ export default function AdminGyms() {
       {!loading && !error && filtered.length === 0 && (
         <div className="card p-10 text-center">
           <Dumbbell className="mx-auto mb-3 h-10 w-10 text-ink-300" aria-hidden="true" />
-          <h2 className="text-xl">{search ? 'No matching gyms' : 'No gyms yet'}</h2>
-          <p className="mt-1 text-ink-500">{search ? 'Try a different search term.' : 'Add your first gym to get started.'}</p>
-          {!search && <div className="mt-4"><Button icon={Plus} onClick={() => setForm('new')}>New gym</Button></div>}
+          <h2 className="text-xl">{search || activityFilter !== 'all' ? 'No matching gyms' : 'No gyms yet'}</h2>
+          <p className="mt-1 text-ink-500">{search || activityFilter !== 'all' ? 'Try another search or status filter.' : 'Add your first gym to get started.'}</p>
+          {!search && activityFilter === 'all' && <div className="mt-4"><Button icon={Plus} onClick={() => setForm('new')}>New gym</Button></div>}
         </div>
       )}
 
@@ -106,7 +114,7 @@ export default function AdminGyms() {
 
                 <div className="space-y-4 p-5">
                   <div>
-                    <h2 className="text-xl">{gym.name}</h2>
+                    <div className="flex flex-wrap items-center gap-2"><h2 className="text-xl">{gym.name}</h2><StatusBadge status={gym.isActive ? 'active' : 'inactive'} label={gym.isActive ? 'Active' : 'Deactivated'} />{gym.approvalStatus && gym.approvalStatus !== 'APPROVED' && <StatusBadge status={gym.approvalStatus} label={gym.approvalStatus === 'PENDING' ? 'Pending approval' : 'Rejected'} />}</div>
                     <p className="mt-1 flex items-start gap-2 text-sm text-ink-500">
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{gym.address || 'No address provided'}</span>
@@ -135,7 +143,7 @@ export default function AdminGyms() {
 
                   <div className="flex gap-2 border-t border-ink-100 pt-4">
                     <Button variant="secondary" icon={Pencil} className="flex-1" onClick={() => setForm(gym)}>Edit</Button>
-                    <Button variant="dangerOutline" icon={PowerOff} onClick={() => setDeactivating(gym)}>Deactivate</Button>
+                    <Button variant={gym.isActive ? 'dangerOutline' : 'secondary'} icon={gym.isActive ? PowerOff : Power} onClick={() => setChangingActivity(gym)}>{gym.isActive ? 'Deactivate' : 'Reactivate'}</Button>
                   </div>
                 </div>
               </article>
@@ -147,14 +155,18 @@ export default function AdminGyms() {
       {form && <GymForm gym={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={reload} />}
 
       <ConfirmDialog
-        open={Boolean(deactivating)}
-        title={`Deactivate ${deactivating?.name}?`}
-        message="Members will no longer see or book this gym. Existing bookings and data are kept."
-        confirmLabel="Deactivate"
-        danger
+        open={Boolean(changingActivity)}
+        title={`${changingActivity?.isActive ? 'Deactivate' : 'Reactivate'} ${changingActivity?.name}?`}
+        message={changingActivity?.isActive
+          ? 'Members will no longer see or book this gym. Existing bookings and data are kept.'
+          : changingActivity?.approvalStatus === 'APPROVED'
+            ? 'This gym will become visible and bookable by members again.'
+            : 'This gym will be marked active, but it will remain unavailable to members until platform approval.'}
+        confirmLabel={changingActivity?.isActive ? 'Deactivate' : 'Reactivate'}
+        danger={Boolean(changingActivity?.isActive)}
         loading={deactivate.pending}
-        onConfirm={confirmDeactivate}
-        onClose={() => setDeactivating(null)}
+        onConfirm={confirmActivityChange}
+        onClose={() => setChangingActivity(null)}
       />
     </div>
   );
@@ -164,6 +176,7 @@ export default function AdminGyms() {
 
 function GymForm({ gym, onClose, onSaved }) {
   const editing = Boolean(gym);
+  const toast = useToast();
 
   const [v, setV] = useState({
     name: gym?.name || '',
@@ -228,10 +241,11 @@ function GymForm({ gym, onClose, onSaved }) {
       amenities: splitCsv(v.amenities),
     };
 
-    const ok = await run(() => (editing ? gymsApi.update(gym.id, body) : gymsApi.create(body)), {
-      success: editing ? 'Gym updated' : 'Gym created',
-    });
-    if (ok) {
+    const saved = await run(() => (editing ? gymsApi.update(gym.id, body) : gymsApi.create(body)));
+    if (saved) {
+      if (saved.approvalStatus === 'PENDING') {
+        toast.success('Sent for platform review. Members cannot see or book this gym until it is approved.');
+      } else toast.success(editing ? 'Gym updated' : 'Gym created');
       onSaved();
       onClose();
     }

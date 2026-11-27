@@ -1,8 +1,8 @@
 import { api, clean } from './client';
 
 export const adminApi = {
-dashboard: async () =>
-(await api.get('/api/admin/dashboard')).data,
+dashboard: async (gymId) =>
+(await api.get('/api/admin/dashboard', gymId ? { gymId } : undefined)).data,
 
 profile: async () =>
 (await api.get('/api/admin/profile')).admin,

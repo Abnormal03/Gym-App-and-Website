@@ -7,7 +7,7 @@ export const bookingsApi = {
   addSession: async (bookingId, body) => (await api.post(`/api/bookings/${bookingId}/sessions`, body)).session,
   // Admin
   forGym: async (gymId) => (await api.get(`/api/bookings/gym/${gymId}`)).bookings || [],
-  stats: async () => (await api.get('/api/bookings/stats')).stats,
+  stats: async (gymId) => (await api.get('/api/bookings/stats', gymId ? { gymId } : undefined)).stats,
   adminCancel: (id) => api.put(`/api/bookings/${id}/cancel`),
   confirm: (id) => api.put(`/api/bookings/${id}/confirm`),
   checkIn: (id) => api.put(`/api/bookings/${id}/check-in`),
