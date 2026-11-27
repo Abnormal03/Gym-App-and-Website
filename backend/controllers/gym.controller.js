@@ -2,6 +2,8 @@ const {
   getGymsService,
   gymDetails,
   createGym,
+  registerGymApplication,
+  getMyGymRegistration,
   UpdateDetails,
   checkOwnership,
   isAvailable,
@@ -104,6 +106,42 @@ const getGymDetails = async (req, res) => {
   } catch (error) {
     return sendError(res, error, "Failed to get gym details");
   }
+};
+
+
+const { z } = require("zod");
+const gymRegistrationSchema = z.object({
+  ownerName: z.string().trim().min(2).max(100),
+  ownerEmail: z.string().trim().email().max(120),
+  password: z.string().min(8).max(72).regex(/[A-Za-z]/).regex(/\d/),
+  name: z.string().trim().min(2).max(120),
+  address: z.string().trim().min(3).max(300),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+  openingTime: z.string().trim().min(1).max(20),
+  closingTime: z.string().trim().min(1).max(20),
+  capacity: z.coerce.number().int().positive(),
+  photos: z.array(z.string().url()).max(20).optional(),
+  amenities: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+}).strict();
+
+const registerGym = async (req, res, next) => {
+  try {
+    const input = gymRegistrationSchema.parse(req.body);
+    const result = await registerGymApplication(input);
+    const token = require("jsonwebtoken").sign({ userId: result.admin.id, role: "gym_admin_pending" }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || "7d" });
+    return res.status(201).json({ success: true, ...result, token });
+  } catch (error) {
+    if (error?.name === "ZodError") return res.status(400).json({ success: false, message: "Invalid gym registration", errors: error.flatten() });
+    if (error?.code === "P2034") return res.status(409).json({ success: false, message: "Registration could not be accepted. Check the email and gym details." });
+    if (error?.code === "ALREADY_EXISTS") return res.status(409).json({ success: false, message: error.message });
+    return sendError(res, error, "Failed to submit gym registration");
+  }
+};
+
+const myGymRegistration = async (req, res, next) => {
+  try { return res.json({ success: true, registration: await getMyGymRegistration(req.auth.id) }); }
+  catch (error) { return next(error); }
 };
 
 const addGym = async (req, res) => {
@@ -291,6 +329,8 @@ module.exports = {
   GetGyms,
   getGymDetails,
   addGym,
+  registerGym,
+  myGymRegistration,
   updateGym,
   checkAvailability,
   searchGyms,

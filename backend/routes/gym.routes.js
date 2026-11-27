@@ -5,6 +5,8 @@ const {
   GetGyms,
   getGymDetails,
   addGym,
+  registerGym,
+  myGymRegistration,
   updateGym,
   checkAvailability,
   searchGyms,
@@ -19,6 +21,10 @@ const { protect, requireRole } = require("../middleware/auth.middleware");
 
 // Only gym admins can create or update gyms.
 const adminOnly = requireRole("GYM_ADMIN");
+
+// Public gym-owner application and pending owner status
+router.post("/register", registerGym);
+router.get("/my-registration", ...requireRole("GYM_ADMIN_PENDING"), myGymRegistration);
 
 // Get all gyms
 router.get("/", protect, GetGyms);

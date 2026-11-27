@@ -1,6 +1,7 @@
 const prisma = require("../config/prisma");
 const {
   getDashboardData,
+  getGymDashboardData,
   getAllUsers: getAllUsersService,
   getUserById: getUserByIdService,
   deleteUser: deleteUserService,
@@ -17,7 +18,14 @@ const {
 
 const getDashboard = async (req, res) => {
   try {
-    const data = await getDashboardData();
+    const adminId = Number(req.auth?.adminId ?? req.auth?.id ?? req.user?.id);
+    let data;
+    if (req.query.gymId !== undefined) {
+      const gymId = Number(req.query.gymId);
+      if (!Number.isSafeInteger(gymId) || gymId <= 0) return res.status(400).json({ success: false, message: "Invalid gymId" });
+      data = await getGymDashboardData(adminId, gymId);
+      if (!data) return res.status(404).json({ success: false, message: "Gym not found or not owned by this admin" });
+    } else data = await getDashboardData();
 
     return res.status(200).json({
       success: true,

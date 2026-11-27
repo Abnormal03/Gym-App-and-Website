@@ -135,11 +135,14 @@ const adminLogin = async (req, res) => {
         .json({ success: false, message: "Invalid email or password" });
     }
 
-    const token = generateToken(admin.id, "gym_admin");
+    const ownedGyms = await prisma.gym.findMany({ where: { adminId: admin.id }, select: { approvalStatus: true } });
+    const hasApprovedGym = ownedGyms.some((gym) => gym.approvalStatus === "APPROVED");
+    const role = ownedGyms.length > 0 && !hasApprovedGym ? "gym_admin_pending" : "gym_admin";
+    const token = generateToken(admin.id, role);
 
     const { password: _, ...adminWithoutPassword } = admin;
-
-    res.json({ success: true, admin: adminWithoutPassword, token });
+    const loginAdmin = { ...adminWithoutPassword, role: role === "gym_admin_pending" ? "GYM_ADMIN_PENDING" : "GYM_ADMIN" };
+    res.json({ success: true, admin: loginAdmin, token });
   } catch (error) {
     res.status(500).json({ success: false, message: "Server error" });
   }

@@ -94,7 +94,7 @@ const createBooking = async ({
         throw new Error("Gym not found");
       }
 
-      if (gym.isActive === false) {
+      if (gym.isActive === false || gym.approvalStatus !== "APPROVED") {
         throw new Error("Gym is not active");
       }
 
@@ -429,7 +429,8 @@ const getGymBookings = async (gymId) => {
   });
 };
 
-const getBookingStats = async () => {
+const getBookingStats = async (gymId) => {
+  const where = gymId ? { gymId } : {};
   const [
     total,
     pending,
@@ -439,13 +440,13 @@ const getBookingStats = async () => {
     expired,
     paymentFailed,
   ] = await Promise.all([
-    prisma.booking.count(),
-    prisma.booking.count({ where: { status: "pending" } }),
-    prisma.booking.count({ where: { status: "confirmed" } }),
-    prisma.booking.count({ where: { status: "checked_in" } }),
-    prisma.booking.count({ where: { status: "cancelled" } }),
-    prisma.booking.count({ where: { status: "expired" } }),
-    prisma.booking.count({ where: { status: "payment_failed" } }),
+    prisma.booking.count({ where }),
+    prisma.booking.count({ where: { ...where, status: "pending" } }),
+    prisma.booking.count({ where: { ...where, status: "confirmed" } }),
+    prisma.booking.count({ where: { ...where, status: "checked_in" } }),
+    prisma.booking.count({ where: { ...where, status: "cancelled" } }),
+    prisma.booking.count({ where: { ...where, status: "expired" } }),
+    prisma.booking.count({ where: { ...where, status: "payment_failed" } }),
   ]);
 
   return {

@@ -24,6 +24,21 @@ const getDashboardData = async () => {
   };
 };
 
+const getGymDashboardData = async (adminId, gymId) => {
+  const gym = await prisma.gym.findFirst({ where: { id: gymId, adminId }, select: { id: true, capacity: true } });
+  if (!gym) return null;
+  const bookingWhere = { gymId };
+  const [totalBookings, totalPayments, totalUsers, pending, confirmed, checkedIn] = await Promise.all([
+    prisma.booking.count({ where: bookingWhere }),
+    prisma.payment.count({ where: { booking: { gymId } } }),
+    prisma.booking.findMany({ where: bookingWhere, distinct: ['userId'], select: { userId: true } }),
+    prisma.booking.count({ where: { ...bookingWhere, status: 'pending' } }),
+    prisma.booking.count({ where: { ...bookingWhere, status: 'confirmed' } }),
+    prisma.booking.count({ where: { ...bookingWhere, status: 'checked_in' } }),
+  ]);
+  return { gymId, totalBookings, totalPayments, totalUsers: totalUsers.length, capacity: gym.capacity, totalGyms: 1, bookingStats: { total: totalBookings, pending, confirmed, checkedIn } };
+};
+
 const getAllUsers = async (adminId, gymId) => {
   const now = new Date();
   const activeMembership = {
@@ -236,6 +251,8 @@ const getAdminGyms = async (adminId) => {
       photos: true,
       amenities: true,
       isActive: true,
+      approvalStatus: true,
+      reviewRequestedAt: true,
       createdAt: true,
     },
     orderBy: { name: "asc" },
@@ -351,6 +368,7 @@ const getAdminRevenue = async ({ adminId, gymId, from, to }) => {
 
 module.exports = {
   getDashboardData,
+  getGymDashboardData,
 
   getAllUsers,
   getUserById,

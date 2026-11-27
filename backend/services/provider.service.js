@@ -577,6 +577,7 @@ async function getPublicProvidersAtGym(gymId, { type, startsAt, endsAt }) {
     where: {
       id,
       isActive: true,
+      approvalStatus: "APPROVED",
     },
     select: { id: true },
   });

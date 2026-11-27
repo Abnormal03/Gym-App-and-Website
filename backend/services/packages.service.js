@@ -136,6 +136,7 @@ const getPackages = async (id) => {
       gym: {
         is: {
           isActive: true,
+          approvalStatus: "APPROVED",
         },
       },
     },

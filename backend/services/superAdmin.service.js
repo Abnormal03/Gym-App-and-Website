@@ -14,8 +14,8 @@ async function getProfile(superAdminId) {
 async function listRegistrations(status, page, limit) {
   const where = status ? { approvalStatus: status } : {};
   const [registrations, total] = await Promise.all([
-    prisma.gym.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit,
-      select: { id: true, name: true, address: true, capacity: true, createdAt: true, isActive: true, approvalStatus: true,
+    prisma.gym.findMany({ where, orderBy: { reviewRequestedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+      select: { id: true, name: true, address: true, latitude: true, longitude: true, openingTime: true, closingTime: true, capacity: true, photos: true, amenities: true, createdAt: true, reviewRequestedAt: true, isActive: true, approvalStatus: true,
         admin: { select: { id: true, name: true, email: true } },
         approvalAudits: { orderBy: { createdAt: 'desc' }, take: 1, include: { superAdmin: { select: { id: true, name: true, email: true } } } },
       },

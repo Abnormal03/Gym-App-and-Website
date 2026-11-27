@@ -3,6 +3,33 @@ const { AppError } = require("../utils/errors");
 const { parseUtcSlotRange, isWithinGymOpeningHours } = require("../utils/time");
 const { getUsedCapacity, expireStale } = require("./bookingHelpers.service");
 
+
+const bcrypt = require("bcryptjs");
+
+async function registerGymApplication(input) {
+  const ownerName = input.ownerName.trim();
+  const ownerEmail = input.ownerEmail.trim().toLowerCase();
+  const name = input.name.trim();
+  const address = input.address.trim();
+  const password = await bcrypt.hash(input.password, 10);
+  return prisma.$transaction(async (tx) => {
+    const member = await tx.user.findUnique({ where: { email: ownerEmail }, select: { id: true } });
+    const admin = await tx.gymAdmin.findUnique({ where: { email: ownerEmail }, select: { id: true } });
+    if (member || admin) throw new AppError("ALREADY_EXISTS", "Registration could not be accepted. Check the email and gym details.");
+    const duplicate = await tx.gym.findFirst({ where: { name: { equals: name, mode: "insensitive" }, address: { equals: address, mode: "insensitive" } }, select: { id: true } });
+    if (duplicate) throw new AppError("ALREADY_EXISTS", "Registration could not be accepted. Check the email and gym details.");
+    const createdAdmin = await tx.gymAdmin.create({ data: { name: ownerName, email: ownerEmail, password } });
+    const gym = await tx.gym.create({ data: { adminId: createdAdmin.id, name, address, latitude: input.latitude, longitude: input.longitude, openingTime: input.openingTime, closingTime: input.closingTime, capacity: input.capacity, photos: input.photos || [], amenities: input.amenities || [], approvalStatus: "PENDING" }, select: { id: true, name: true, approvalStatus: true, createdAt: true } });
+    return { registration: gym, admin: { id: createdAdmin.id, name: createdAdmin.name, email: createdAdmin.email, role: "GYM_ADMIN_PENDING" } };
+  }, { isolationLevel: "Serializable" });
+}
+
+async function getMyGymRegistration(adminId) {
+  const gym = await prisma.gym.findFirst({ where: { adminId }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, approvalStatus: true, createdAt: true, approvalAudits: { orderBy: { createdAt: "desc" }, take: 1, select: { decision: true, reason: true, createdAt: true } } } });
+  if (!gym) throw new AppError("NOT_FOUND", "No gym registration found");
+  return { id: gym.id, name: gym.name, status: gym.approvalStatus, submittedAt: gym.createdAt, decisionReason: gym.approvalAudits[0]?.decision === "REJECTED" ? gym.approvalAudits[0].reason : null };
+}
+
 const validatePositiveId = (value, fieldName = "ID") => {
   const id = Number(value);
 
@@ -167,6 +194,7 @@ const createGym = async ({
       photos: photos || [],
       amenities: amenities || [],
       adminId: ownerId,
+      approvalStatus: "PENDING",
     },
   });
 };
@@ -326,30 +354,34 @@ const UpdateDetails = async (input) => {
     throw new Error("No gym details provided to update");
   }
 
-  const result = await prisma.gym.updateMany({
-    where: {
-      id: gymId,
-      adminId: ownerId,
-    },
-    data: updateData,
-  });
-
-  if (result.count === 0) {
-    const gym = await prisma.gym.findUnique({
-      where: { id: gymId },
-      select: { id: true },
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.gym.findFirst({
+      where: { id: gymId, adminId: ownerId },
+      select: {
+        id: true, name: true, address: true, latitude: true, longitude: true,
+        openingTime: true, closingTime: true, capacity: true,
+      },
     });
 
-    if (!gym) {
-      throw new Error("Gym not found");
+    if (!current) {
+      const exists = await tx.gym.findUnique({ where: { id: gymId }, select: { id: true } });
+      if (!exists) throw new Error("Gym not found");
+      throw new Error("You are not the owner of this gym");
     }
 
-    throw new Error("You are not the owner of this gym");
-  }
+    const majorFields = ["name", "address", "latitude", "longitude", "openingTime", "closingTime", "capacity"];
+    const hasMajorChange = majorFields.some((field) =>
+      Object.prototype.hasOwnProperty.call(updateData, field) && updateData[field] !== current[field]
+    );
 
-  return prisma.gym.findUnique({
-    where: { id: gymId },
-  });
+    return tx.gym.update({
+      where: { id: gymId },
+      data: {
+        ...updateData,
+        ...(hasMajorChange ? { approvalStatus: "PENDING", reviewRequestedAt: new Date() } : {}),
+      },
+    });
+  }, { isolationLevel: "Serializable" });
 };
 
 const isAvailable = async (id, slot_start, slot_end) => {
@@ -423,6 +455,7 @@ const isAvailable = async (id, slot_start, slot_end) => {
 const searchGymsService = async (name, location) => {
   const where = {
     isActive: true,
+    approvalStatus: "APPROVED",
   };
 
   if (name) {
@@ -467,10 +500,10 @@ const getGymStreakLeaderboardService = async (gymId, callerUserId) => {
 
   const gym = await prisma.gym.findUnique({
     where: { id: gymIdNumber },
-    select: { id: true, name: true, isActive: true },
+    select: { id: true, name: true, isActive: true, approvalStatus: true },
   });
 
-  if (!gym || !gym.isActive) {
+  if (!gym || !gym.isActive || gym.approvalStatus !== "APPROVED") {
     throw new AppError("NOT_FOUND", "Gym not found");
   }
 
@@ -561,6 +594,8 @@ module.exports = {
   getGymsService,
   gymDetails,
   createGym,
+  registerGymApplication,
+  getMyGymRegistration,
   UpdateDetails,
   checkOwnership,
   isAvailable,

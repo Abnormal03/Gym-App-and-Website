@@ -590,7 +590,7 @@ const buildQuote = async (tx, input) => {
     },
   });
 
-  if (!gym || !gym.isActive) {
+  if (!gym || !gym.isActive || gym.approvalStatus !== "APPROVED") {
     throw new Error("Gym is not active");
   }
 

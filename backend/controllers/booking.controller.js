@@ -1,4 +1,5 @@
 const bookingService = require("../services/booking.service");
+const prisma = require("../config/prisma");
 
 const validateId = (id) => {
   const numberId = Number(id);
@@ -281,7 +282,13 @@ const getGymBookingsController = async (req, res) => {
 
 const getBookingStatsController = async (req, res) => {
   try {
-    const stats = await bookingService.getBookingStats();
+    let gymId;
+    if (req.query.gymId !== undefined) {
+      gymId = validateId(req.query.gymId);
+      const owned = await prisma.gym.findFirst({ where: { id: gymId, adminId: Number(req.auth?.adminId ?? req.auth?.id ?? req.user?.id) }, select: { id: true } });
+      if (!owned) return res.status(404).json({ success: false, message: "Gym not found or not owned by this admin" });
+    }
+    const stats = await bookingService.getBookingStats(gymId);
 
     return res.status(200).json({
       success: true,

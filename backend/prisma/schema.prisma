@@ -92,6 +92,7 @@ model Gym {
   name           String
   address        String
   approvalStatus GymApprovalStatus @default(APPROVED)
+  reviewRequestedAt DateTime @default(now())
   approvalAudits GymApprovalAudit[]
   latitude       Float?
   longitude      Float?
