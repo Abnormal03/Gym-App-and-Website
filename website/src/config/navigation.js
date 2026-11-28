@@ -1,5 +1,5 @@
 import {
-  Apple, Bot, Building2, CalendarCheck, CalendarClock, ClipboardList, Dumbbell, Flame, HeartPulse, KeyRound, LayoutDashboard,
+  Apple, Bot, Building2, CalendarCheck, CalendarClock, ClipboardList, Dumbbell, Flame, Globe, HeartPulse, KeyRound, LayoutDashboard,
   MessageSquare, Package, ScanLine,Star, Trophy, UserCog, UserRound, Users, Wallet, ShieldCheck,
 } from 'lucide-react';
 
@@ -17,6 +17,7 @@ export const MEMBER_NAV = [
 export const ADMIN_NAV = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/gyms', label: 'Gyms', icon: Building2 },
+  { to: '/admin/website', label: 'Website', icon: Globe },
   { to: '/admin/packages', label: 'Gym packages', icon: Package },
   { to: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },
   { to: '/admin/members', label: 'Members', icon: Users },

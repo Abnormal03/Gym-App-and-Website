@@ -11,7 +11,7 @@ export default function PublicLayout() {
   return (
     <div className="ui-modern flex min-h-screen flex-col bg-white text-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" aria-label="Gym Platform home">
             <Logo variant="blue" />
           </Link>
@@ -38,7 +38,7 @@ export default function PublicLayout() {
       </header>
       <main className="flex-1"><Outlet /></main>
       <footer className="border-t border-slate-200/80 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:text-sm">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 sm:text-sm">
           <Logo variant="blue" className="origin-left scale-90" />
           <p>Prices in ETB. Times shown in Addis Ababa.</p>
         </div>

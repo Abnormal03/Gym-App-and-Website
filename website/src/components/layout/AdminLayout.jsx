@@ -11,7 +11,7 @@ function GymSwitcher() {
     <div className="flex items-center gap-2">
       <Building2 className="h-4 w-4 text-ink-500" aria-hidden="true" />
       <label htmlFor="gym-switch" className="sr-only">Active gym</label>
-      <select id="gym-switch" value={gym?.id ?? ''} onChange={(e) => selectGym(e.target.value)} className="max-w-[12rem] rounded-md border border-ink-200 bg-white py-1 pl-2 pr-7 text-sm sm:max-w-xs">
+      <select id="gym-switch" value={gym?.id ?? ''} onChange={(e) => selectGym(e.target.value)} className="input max-w-[12rem] py-1.5 text-sm sm:max-w-xs">
         {gyms.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
       </select>
     </div>

@@ -4,6 +4,7 @@ import { GYM_SEARCH_NAME_KEY } from '../config/apiShape';
 export const gymsApi = {
   register: (body) => api.post('/api/gyms/register', body, { skipAuth: true }),
   myRegistration: () => api.get('/api/gyms/my-registration'),
+  publicWebsite: async (id) => api.get(`/api/gyms/public/${id}/website`, undefined, { skipAuth: true }),
   list: async () => (await api.get('/api/gyms')).gyms || [],
   // At least one of name / location is required by the backend.
   search: async ({ name, location }) =>

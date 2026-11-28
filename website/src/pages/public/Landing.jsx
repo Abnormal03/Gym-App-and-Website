@@ -42,7 +42,7 @@ export default function Landing() {
   return (
     <div className="bg-white">
       <section className="border-b border-slate-200/80 bg-[#F8FAFC]">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.08fr_0.92fr] md:gap-12 md:py-20">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.08fr_0.92fr] md:gap-14 md:py-20 lg:px-8">
           <div>
             <h1 className="text-4xl font-bold leading-[1.12] tracking-tight text-slate-900 sm:text-[46px] lg:text-[48px]">
               Book the floor, the coach and the meal plan in one checkout.
@@ -64,7 +64,7 @@ export default function Landing() {
       </section>
 
       <section className="bg-white">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8">
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">One platform, three ways in</h2>
           <div className="mt-6 grid gap-5 md:grid-cols-3">
             {AUDIENCES.map(({ icon: Icon, title, text, to, cta }) => (

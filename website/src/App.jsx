@@ -8,6 +8,7 @@ import AdminLayout from './components/layout/AdminLayout';
 import PublicLayout from './components/layout/PublicLayout';
 
 import Landing from './pages/public/Landing';
+import PublicGymWebsite from './pages/public/GymWebsite';
 import { GymsGate, NotFound, Unauthorized } from './pages/public/Misc';
 import PaymentResult from './pages/public/PaymentResult';
 import Login from './pages/auth/Login';
@@ -36,6 +37,7 @@ import AdminStaff from './pages/admin/Staff';
 import AdminPayouts from './pages/admin/Payouts';
 import AdminLeaderboard from './pages/admin/Leaderboard';
 import AdminProfile from './pages/admin/Profile';
+import AdminWebsite from './pages/admin/Website';
 import SuperAdminRegistrations from './pages/admin/SuperAdminRegistrations';
 import SuperAdminProfile from './pages/admin/SuperAdminProfile';
 import { SUPER_ADMIN_NAV } from './config/navigation';
@@ -85,9 +87,10 @@ export default function App() {
         <Route element={<PublicLayout />}>
           <Route index element={<Landing />} />
           <Route path="gyms" element={<GymsGate />} />
-          <Route path="gyms/:id" element={<GymsGate />} />
           <Route path="unauthorized" element={<Unauthorized />} />
         </Route>
+        {/* Gym public page — no platform nav, gym sub-header is self-contained */}
+        <Route path="gyms/:id" element={<PublicGymWebsite />} />
         <Route path="login" element={<Login />} />
         <Route path="platform-login" element={<Login platformOnly />} />
         <Route path="register" element={<Register />} />
@@ -120,6 +123,7 @@ export default function App() {
           <Route path="admin" element={<AdminLayout />}>
             <Route index element={<AdminDashboard />} />
             <Route path="gyms" element={<AdminGyms />} />
+            <Route path="website" element={<AdminWebsite />} />
             <Route path="packages" element={<AdminPackages />} />
             <Route path="bookings" element={<AdminBookings />} />
             <Route path="members" element={<AdminMembers />} />

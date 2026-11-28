@@ -16,6 +16,15 @@
     @apply block w-full rounded-md border border-ink-200 bg-white px-3 py-2 text-[15px] text-ink
       placeholder:text-ink-300 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-ink-50 disabled:text-ink-400;
   }
+  select.input,
+  select:not([multiple]) {
+    @apply cursor-pointer appearance-none pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%235B6577' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+  }
+  select option { @apply bg-white text-ink; }
   .input-error { @apply border-red-500 focus:border-red-500 focus:ring-red-500/20; }
   .ui-modern { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
   .ui-modern h1, .ui-modern h2, .ui-modern h3 { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }

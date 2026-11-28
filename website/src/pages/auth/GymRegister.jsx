@@ -81,7 +81,7 @@ export default function GymRegister() {
     <div className="ui-modern flex min-h-screen flex-col bg-white text-slate-900">
       <GymRegisterHeader />
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:px-8">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900">Register your gym</h1>
           <p className="mt-1.5 text-sm text-slate-500">Your application will be reviewed before the gym appears to members.</p>

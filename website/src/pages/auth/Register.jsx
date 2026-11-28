@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSubmit } from '../../hooks/useSubmit';
 import { collect, isEmail, isPhone, required } from '../../utils/validators';
@@ -10,11 +10,12 @@ import Logo from '../../components/layout/Logo';
 export default function Register() {
   const { register, isAuthenticated, home } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const { run, pending, error, fieldErrors } = useSubmit();
   const [values, setValues] = useState({ name: '', email: '', phone: '', password: '' });
   const [errors, setErrors] = useState({});
 
-  if (isAuthenticated && !pending) return <Navigate to={home} replace />;
+  if (isAuthenticated && !pending) return <Navigate to={location.state?.from?.startsWith('/app/gyms/') ? location.state.from : home} replace />;
   const set = (k) => (e) => setValues((v) => ({ ...v, [k]: e.target.value }));
 
   const submit = async (e) => {
@@ -30,7 +31,8 @@ export default function Register() {
     const body = { name: values.name.trim(), email: values.email.trim(), password: values.password };
     if (values.phone.trim()) body.phone = values.phone.trim();
     const session = await run(() => register(body), { success: 'Welcome aboard', silent: true });
-    if (session) navigate('/app', { replace: true });
+    const from = location.state?.from;
+    if (session) navigate(from?.startsWith('/app/gyms/') ? from : '/app', { replace: true });
   };
   const err = (k) => errors[k] || fieldErrors[k];
 
@@ -49,7 +51,7 @@ export default function Register() {
             {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error.message}</p>}
             <Button type="submit" size="lg" className="w-full" loading={pending}>Create account</Button>
           </form>
-          <p className="mt-5 text-center text-sm text-ink-500">Already registered? <Link to="/login" className="font-medium text-brand hover:underline">Sign in</Link></p>
+          <p className="mt-5 text-center text-sm text-ink-500">Already registered? <Link to="/login" state={location.state} className="font-medium text-brand hover:underline">Sign in</Link></p>
         </div>
       </div>
     </div>

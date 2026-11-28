@@ -86,64 +86,80 @@ export default function AdminGyms() {
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((gym) => {
             const photos = Array.isArray(gym.photos) ? gym.photos.filter(Boolean) : [];
+            const heroPhoto = photos[0];
             return (
               <article key={gym.id} className="card overflow-hidden">
-                {photos.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-1 bg-ink-100">
-                    {photos.slice(0, 4).map((photo, index) => (
-                      <div key={`${photo}-${index}`} className="relative h-28 overflow-hidden">
-                        <img
-                          src={photo}
-                          alt={`${gym.name} photo ${index + 1}`}
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        />
-                        {index === 3 && photos.length > 4 && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-lg font-bold text-white">+{photos.length - 4}</div>
-                        )}
-                      </div>
-                    ))}
+                {/* Single wide hero photo */}
+                {heroPhoto ? (
+                  <div className="relative h-44 overflow-hidden bg-ink-100">
+                    <img
+                      src={heroPhoto}
+                      alt={`${gym.name}`}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    />
+                    {photos.length > 1 && (
+                      <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
+                        {photos.length} photos
+                      </span>
+                    )}
                   </div>
                 ) : (
-                  <div className="flex h-36 items-center justify-center bg-ink-100">
+                  <div className="flex h-44 items-center justify-center bg-ink-100">
                     <Dumbbell className="h-12 w-12 text-ink-300" aria-hidden="true" />
                   </div>
                 )}
 
                 <div className="space-y-4 p-5">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2"><h2 className="text-xl">{gym.name}</h2><StatusBadge status={gym.isActive ? 'active' : 'inactive'} label={gym.isActive ? 'Active' : 'Deactivated'} />{gym.approvalStatus && gym.approvalStatus !== 'APPROVED' && <StatusBadge status={gym.approvalStatus} label={gym.approvalStatus === 'PENDING' ? 'Pending approval' : 'Rejected'} />}</div>
-                    <p className="mt-1 flex items-start gap-2 text-sm text-ink-500">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xl font-semibold">{gym.name}</h2>
+                      {gym.approvalStatus && gym.approvalStatus !== 'APPROVED' && (
+                        <StatusBadge status={gym.approvalStatus} label={gym.approvalStatus === 'PENDING' ? 'Pending approval' : 'Rejected'} />
+                      )}
+                    </div>
+                    <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-500">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{gym.address || 'No address provided'}</span>
+                      <span className="text-ink-300">·</span>
+                      <span>{photos.length} photo{photos.length === 1 ? '' : 's'}</span>
                     </p>
-                    <p className="mt-2 text-xs text-ink-500">{photos.length} photo{photos.length === 1 ? '' : 's'}</p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-lg bg-ink-50 p-3">
-                      <div className="flex items-center gap-2 text-xs text-ink-500"><Clock className="h-4 w-4" aria-hidden="true" />Hours</div>
-                      <p className="mt-1 text-sm font-semibold">{gym.openingTime || '--:--'} - {gym.closingTime || '--:--'}</p>
+                      <div className="flex items-center gap-1.5 text-xs text-ink-500">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        Hours
+                      </div>
+                      <p className="mt-1 text-sm font-semibold">{gym.openingTime || '--:--'} – {gym.closingTime || '--:--'}</p>
                     </div>
                     <div className="rounded-lg bg-ink-50 p-3">
-                      <div className="flex items-center gap-2 text-xs text-ink-500"><Users className="h-4 w-4" aria-hidden="true" />Capacity</div>
+                      <div className="flex items-center gap-1.5 text-xs text-ink-500">
+                        <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                        Capacity
+                      </div>
                       <p className="mt-1 text-sm font-semibold">{gym.capacity ?? 'N/A'}</p>
                     </div>
                   </div>
 
-                  {Array.isArray(gym.amenities) && gym.amenities.length > 0 && (
-                    <ul className="flex flex-wrap gap-2">
+                  {Array.isArray(gym.amenities) && gym.amenities.length > 0 ? (
+                    <ul className="flex flex-wrap gap-1.5">
                       {gym.amenities.slice(0, 5).map((a, i) => (
-                        <li key={`${a}-${i}`} className="rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700">{a}</li>
+                        <li key={`${a}-${i}`} className="rounded-full border border-ink-200 px-2.5 py-0.5 text-xs font-medium text-ink-600">{a}</li>
                       ))}
                     </ul>
+                  ) : (
+                    <p className="text-xs text-ink-400">No amenities listed</p>
                   )}
 
                   <div className="flex gap-2 border-t border-ink-100 pt-4">
                     <Button variant="secondary" icon={Pencil} className="flex-1" onClick={() => setForm(gym)}>Edit</Button>
-                    <Button variant={gym.isActive ? 'dangerOutline' : 'secondary'} icon={gym.isActive ? PowerOff : Power} onClick={() => setChangingActivity(gym)}>{gym.isActive ? 'Deactivate' : 'Reactivate'}</Button>
+                    <Button variant={gym.isActive ? 'dangerOutline' : 'secondary'} icon={gym.isActive ? PowerOff : Power} onClick={() => setChangingActivity(gym)}>
+                      {gym.isActive ? 'Deactivate' : 'Reactivate'}
+                    </Button>
                   </div>
                 </div>
               </article>

@@ -9,7 +9,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useAdminGym } from '../../contexts/AdminGymContext';
 import { Avatar, Card, PageHeader, StatCard } from '../../components/common/Layout';
 import { AsyncView, ErrorState, SkeletonList } from '../../components/common/states';
-import { formatDate, formatRange } from '../../utils/format';
+import { formatDate, formatRange, initials } from '../../utils/format';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
 import Button from '../../components/common/Button';
@@ -77,7 +77,22 @@ export default function AdminProfile() {
       </div>
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.8fr_1fr]">
         <Card title={`Latest bookings${gym ? ` at ${gym.name}` : ''}`} actions={<Link to="/admin/bookings" className="text-sm font-medium text-brand hover:underline">All bookings</Link>}>
-          {bookings.loading && !bookings.data ? <SkeletonList rows={3} /> : bookings.error ? <ErrorState error={bookings.error} onRetry={bookings.reload} /> : recent.length === 0 ? <p className="py-4 text-sm text-ink-500">No recent bookings.</p> : <ul className="divide-y divide-ink-100">{recent.map((b) => <li key={b.id} className="flex items-center justify-between gap-3 py-3"><span className="min-w-0 truncate font-medium">{b.user?.name || 'Member'}<span className="block truncate text-sm font-normal text-ink-500">{formatRange(b.slotStart,b.slotEnd)} · {b.package?.name || 'No package'}</span></span><StatusBadge status={b.status} /></li>)}</ul>}
+          {bookings.loading && !bookings.data ? <SkeletonList rows={3} /> : bookings.error ? <ErrorState error={bookings.error} onRetry={bookings.reload} /> : recent.length === 0 ? <p className="py-4 text-sm text-ink-500">No recent bookings.</p> : <ul className="divide-y divide-ink-100">{recent.map((b) => {
+            const name = b.user?.name || 'Member';
+            const abbr = name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+            return (
+              <li key={b.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand" aria-hidden="true">{abbr}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{name}</span>
+                    <span className="block truncate text-sm font-normal text-ink-500">{formatRange(b.slotStart, b.slotEnd)} · {b.package?.name || 'No package'}</span>
+                  </span>
+                </div>
+                <StatusBadge status={b.status} />
+              </li>
+            );
+          })}</ul>}
         </Card>
         <Card title="Account"><dl className="divide-y divide-ink-100"><div className="flex justify-between gap-4 py-3"><dt className="text-ink-500">Display name</dt><dd className="text-right font-medium">{profile.data.name}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-ink-500">Email</dt><dd className="break-all text-right font-medium">{profile.data.email}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-ink-500">Role</dt><dd className="text-right font-medium">Gym administrator</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-ink-500">Admin since</dt><dd className="text-right font-medium">{formatDate(profile.data.createdAt)}</dd></div></dl></Card>
       </div>

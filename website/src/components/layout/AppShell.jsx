@@ -25,7 +25,16 @@ function NavList({ items, onNavigate, adminMode = false }) {
           end={end}
           onClick={onNavigate}
           className={({ isActive }) =>
-`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-colors ${adminMode ? (isActive ? 'bg-brand-50 font-semibold text-brand' : 'text-ink-600 hover:bg-ink-50 hover:text-ink') : (isActive ? 'bg-brand-50 font-semibold text-brand' : 'text-ink-600 hover:bg-ink-50 hover:text-ink')}`          }
+            `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-colors ${
+              adminMode
+                ? isActive
+                  ? 'bg-[#EBF0FF] font-semibold text-[#1649E5]'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                : isActive
+                  ? 'bg-brand-50 font-semibold text-brand'
+                  : 'text-ink-600 hover:bg-ink-50 hover:text-ink'
+            }`
+          }
         >
           <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
           {label}
@@ -52,7 +61,7 @@ export default function AppShell({ nav, headerExtra, portal }) {
   const adminMode = role === 'GYM_ADMIN';
   const sidebar = (onNavigate) => (
     <div className="flex h-full flex-col border-r border-ink-200 bg-white py-5">
-      <div className="px-6 pb-7"><Logo /></div>
+      <div className="px-6 pb-7"><Logo variant={adminMode ? 'blue' : 'default'} /></div>
       <p className="px-6 pb-3 text-xs font-semibold uppercase tracking-[0.12em] text-ink-500">{portal || ROLE_LABEL[role]}</p>
       <div className="flex-1 overflow-y-auto pb-4"><NavList items={nav} onNavigate={onNavigate} adminMode={adminMode} /></div>
     </div>
@@ -99,7 +108,7 @@ export default function AppShell({ nav, headerExtra, portal }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <Outlet />
       </main>
     </div>

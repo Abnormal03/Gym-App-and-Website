@@ -4,6 +4,11 @@ export const adminApi = {
 dashboard: async (gymId) =>
 (await api.get('/api/admin/dashboard', gymId ? { gymId } : undefined)).data,
 
+website: async () => api.get('/api/admin/website'),
+updateWebsite: async (body) => (await api.patch('/api/admin/website', body)).website,
+publishWebsite: async (gymId, websitePublished) =>
+  (await api.patch(`/api/admin/website/gyms/${gymId}`, { websitePublished })).gym,
+
 profile: async () =>
 (await api.get('/api/admin/profile')).admin,
 

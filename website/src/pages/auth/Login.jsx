@@ -227,6 +227,9 @@ export default function Login({ platformOnly = false }) {
               </>
             ) : (
               <>
+                New to Gym Platform?{' '}
+                <Link to="/register" state={location.state} className="font-semibold text-[#1649E5] hover:underline">Create a member account</Link>
+                {' · '}
                 Platform administrator?{' '}
                 <Link to="/platform-login" className="font-semibold text-[#1649E5] hover:underline">
                   Sign in here

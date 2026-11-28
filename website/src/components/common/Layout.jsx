@@ -29,15 +29,19 @@ export function Card({ title, actions, children, className = '', padded = true }
 
 export function StatCard({ label, value, hint, icon: Icon, loading }) {
   return (
-    <div className="card p-4 bg-[#2E68F4] text-slate-950">
+    <div className="card p-4 bg-white">
       <div className="flex items-start justify-between">
-        <p className="text-sm text-slate-950">{label}</p>
-        {Icon && <Icon className="h-5 w-5 text-brand" aria-hidden="true" />}
+        <p className="text-sm text-ink-500">{label}</p>
+        {Icon && (
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50">
+            <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
+          </span>
+        )}
       </div>
-      <p className="mt-2 font-display text-3xl font-semibold tabular-nums">
-        {loading ? <span className="inline-block h-8 w-16 animate-pulse rounded bg-ink-100" /> : value}
+      <p className="mt-3 font-display text-3xl font-bold tabular-nums text-slate-900">
+        {loading ? <span className="inline-block h-8 w-16 animate-pulse rounded bg-ink-100" /> : (value ?? '—')}
       </p>
-      {hint && <p className="mt-1 text-sm text-ink-500">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
     </div>
   );
 }
