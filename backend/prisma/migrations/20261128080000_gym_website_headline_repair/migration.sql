@@ -1,0 +1,1 @@
+ALTER TABLE "GymAdmin" ADD COLUMN IF NOT EXISTS "websiteHeadline" TEXT;

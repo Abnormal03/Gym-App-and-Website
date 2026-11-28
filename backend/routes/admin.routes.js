@@ -17,6 +17,7 @@ const {
   getAdminGymsList,
   getAdminRevenueController,
 } = require("../controllers/admin.controller.js");
+const website = require("../controllers/website.controller.js");
 
 const { protect, requireRole } = require("../middleware/auth.middleware.js");
 const adminOnly = requireRole("GYM_ADMIN")
@@ -31,6 +32,11 @@ router.get("/gyms", protect, adminOnly, getAdminGymsList);
 
 // W3 / B-4: per-gym revenue summary
 router.get("/revenue", protect, adminOnly, getAdminRevenueController);
+
+// Shared public website branding and per-gym publication controls.
+router.get("/website", protect, adminOnly, website.getAdminWebsite);
+router.patch("/website", protect, adminOnly, website.updateAdminWebsite);
+router.patch("/website/gyms/:gymId", protect, adminOnly, website.updateGymWebsitePublication);
 
 router.get("/users", protect, adminOnly, getAllUsers);
 

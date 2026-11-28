@@ -18,6 +18,7 @@ const {
 } = require("../controllers/provider.controller");
 
 const { protect, requireRole } = require("../middleware/auth.middleware");
+const { getPublicWebsite } = require("../controllers/website.controller");
 
 // Only gym admins can create or update gyms.
 const adminOnly = requireRole("GYM_ADMIN");
@@ -28,6 +29,9 @@ router.get("/my-registration", ...requireRole("GYM_ADMIN_PENDING"), myGymRegistr
 
 // Get all gyms
 router.get("/", protect, GetGyms);
+
+// Public custom gym pages expose only explicitly published, approved, active gyms.
+router.get("/public/:id/website", getPublicWebsite);
 
 // Search gyms
 router.get("/search", protect, searchGyms);
