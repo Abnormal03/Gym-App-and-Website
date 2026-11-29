@@ -104,10 +104,19 @@ async function loadProvider(id) {
       type: true,
       gymId: true,
       isActive: true,
+      approvalStatus: true,
       mustChangePassword: true,
     },
   });
-  if (!p || !p.isActive)
+  if (p && p.type === 'TRAINER' && p.gymId === null && ['PENDING', 'REJECTED'].includes(p.approvalStatus)) {
+    return {
+      role: 'TRAINER_PENDING',
+      id: p.id,
+      pendingTrainerId: p.id,
+      pendingTrainerStatus: p.approvalStatus,
+    };
+  }
+  if (!p || !p.isActive || p.approvalStatus !== 'APPROVED')
     throw new AppError("UNAUTHORIZED", "Account not found or deactivated");
   return {
     role: p.type,

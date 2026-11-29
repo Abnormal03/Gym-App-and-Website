@@ -59,8 +59,10 @@ const consultationContext = (input) =>
         startsAt: input.start.toISOString(),
         provider: input.provider
           ? {
-              providerId: input.provider.providerId,
-              providerPackageId: input.provider.providerPackageId,
+              mode: input.provider.mode,
+              ...(input.provider.mode === 'RANDOM_GYM'
+                ? { templatePackageId: input.provider.templatePackageId ?? input.provider.providerPackageId }
+                : { providerId: input.provider.providerId, providerPackageId: input.provider.providerPackageId }),
               firstSessionStartsAt: input.provider.sessionStart.toISOString(),
             }
           : null,
@@ -135,6 +137,45 @@ const verifyConsultationAssignment = (input, token) => {
     throw new Error("Consultation quote expired or does not match this booking");
   }
 
+  return claims;
+};
+
+const providerAssignmentContext = (input) => crypto.createHash('sha256').update(JSON.stringify({
+  userId: input.userId,
+  gymId: input.gymId,
+  packageId: input.packageId,
+  startsAt: input.start.toISOString(),
+  endsAt: input.end.toISOString(),
+  durationMinutes: input.durationMinutes,
+  templatePackageId: input.provider.templatePackageId ?? input.provider.providerPackageId,
+  sessionStart: input.provider.sessionStart.toISOString(),
+})).digest('hex');
+
+const signProviderAssignment = (input, providerData) => {
+  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is required to create a provider quote');
+  const payload = Buffer.from(JSON.stringify({
+    userId: input.userId,
+    providerId: providerData.provider.id,
+    providerPackageId: providerData.providerPackage.id,
+    context: providerAssignmentContext(input),
+    expiresAt: Date.now() + 15 * 60 * 1000,
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', process.env.JWT_SECRET).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+};
+
+const verifyProviderAssignment = (input, token) => {
+  if (!process.env.JWT_SECRET || typeof token !== 'string') throw new Error('A valid trainer assignment quote is required');
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra) throw new Error('A valid trainer assignment quote is required');
+  const expected = crypto.createHmac('sha256', process.env.JWT_SECRET).update(payload).digest();
+  const received = Buffer.from(signature, 'base64url');
+  if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) throw new Error('A valid trainer assignment quote is required');
+  let claims;
+  try { claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw new Error('A valid trainer assignment quote is required'); }
+  if (claims.userId !== input.userId || claims.context !== providerAssignmentContext(input) || !Number.isInteger(claims.providerId) || !Number.isInteger(claims.providerPackageId) || claims.expiresAt <= Date.now()) {
+    throw new Error('Trainer assignment quote expired or does not match this booking');
+  }
   return claims;
 };
 
@@ -274,14 +315,22 @@ const validateInput = (request) => {
       throw new Error("Invalid provider selection");
     }
 
+    const mode = input.provider.mode === undefined ? 'DIRECT' : input.provider.mode;
+    if (!['DIRECT', 'PRIVATE', 'RANDOM_GYM'].includes(mode)) throw new Error('Invalid provider selection mode');
+    if (mode === 'RANDOM_GYM' && input.provider.providerId != null) throw new Error('Random trainer assignment cannot specify a provider');
     input.provider = {
-      providerId: validateId(input.provider.providerId, "provider ID"),
+      mode,
+      ...(mode !== 'RANDOM_GYM' ? { providerId: validateId(input.provider.providerId, "provider ID") } : {}),
       providerPackageId: validateId(
         input.provider.providerPackageId,
         "provider package ID",
       ),
       firstSessionStartsAt: input.provider.firstSessionStartsAt,
+      assignmentToken: input.provider.assignmentToken,
     };
+    input.provider.templatePackageId = input.provider.providerPackageId;
+
+    if (input.provider.assignmentToken != null && typeof input.provider.assignmentToken !== 'string') throw new Error('Invalid trainer assignment token');
 
     if (!input.provider.firstSessionStartsAt) {
       throw new Error("firstSessionStartsAt is required");
@@ -437,14 +486,71 @@ const validateProvider = async (tx, input) => {
     return null;
   }
 
+  if (input.provider.mode === 'RANDOM_GYM') {
+    const template = await tx.providerPackage.findFirst({
+      where: { id: input.provider.providerPackageId, isActive: true },
+      include: { provider: { select: { gymId: true, type: true, isActive: true, approvalStatus: true } } },
+    });
+    if (!template || template.provider.gymId !== input.gymId || template.provider.type !== 'TRAINER' || template.provider.approvalStatus !== 'APPROVED') throw new Error('PROVIDER_UNAVAILABLE');
+
+    let assigned = null;
+    if (input.provider.assignmentToken) {
+      const claims = verifyProviderAssignment(input, input.provider.assignmentToken);
+      assigned = await tx.providerPackage.findFirst({
+        where: {
+          id: claims.providerPackageId,
+          isActive: true,
+          sessionCount: template.sessionCount,
+          validityDays: template.validityDays,
+          price: template.price,
+          provider: { id: claims.providerId, gymId: input.gymId, type: 'TRAINER', isActive: true, approvalStatus: 'APPROVED' },
+        },
+        include: { provider: true },
+      });
+      if (!assigned) throw new Error('PROVIDER_UNAVAILABLE');
+      input.provider.providerId = assigned.provider.id;
+      input.provider.providerPackageId = assigned.id;
+    } else {
+      const packages = await tx.providerPackage.findMany({
+        where: {
+          isActive: true,
+          sessionCount: template.sessionCount,
+          validityDays: template.validityDays,
+          price: template.price,
+          provider: { gymId: input.gymId, type: 'TRAINER', isActive: true, approvalStatus: 'APPROVED' },
+        },
+        include: { provider: true },
+      });
+      const eligibleByProvider = new Map();
+      for (const candidate of packages) {
+        const validStarts = await getValidSessionStarts(tx, candidate.providerId, input.start, input.end);
+        if (validStarts.some((start) => start.getTime() === input.provider.sessionStart.getTime())) {
+          if (!eligibleByProvider.has(candidate.providerId)) eligibleByProvider.set(candidate.providerId, []);
+          eligibleByProvider.get(candidate.providerId).push(candidate);
+        }
+      }
+      const eligibleProviders = Array.from(eligibleByProvider.values());
+      if (!eligibleProviders.length) throw new Error('PROVIDER_UNAVAILABLE');
+      const providerPackages = eligibleProviders[Math.floor(Math.random() * eligibleProviders.length)];
+      assigned = providerPackages[Math.floor(Math.random() * providerPackages.length)];
+      input.provider.providerId = assigned.provider.id;
+      input.provider.providerPackageId = assigned.id;
+    }
+  }
+
   const provider = await tx.provider.findFirst({
     where: {
       id: input.provider.providerId,
-      gymId: input.gymId,
       isActive: true,
+      approvalStatus: 'APPROVED',
       type: {
         in: ["TRAINER", "PHYSIOTHERAPIST"],
       },
+      OR: input.provider.mode === 'PRIVATE'
+        ? [{ gymId: null, type: 'TRAINER' }]
+        : input.provider.mode === 'RANDOM_GYM'
+          ? [{ gymId: input.gymId, type: 'TRAINER' }]
+          : [{ gymId: input.gymId }, { gymId: null, type: 'TRAINER' }],
     },
   });
 
@@ -527,6 +633,7 @@ const validateProvider = async (tx, input) => {
   return {
     provider,
     providerPackage,
+    mode: input.provider.mode,
     sessionStart,
     sessionEnd,
   };
@@ -712,6 +819,9 @@ const quoteCheckout = async (request) => {
             : {}),
         })),
         total: Number(money(quote.total)),
+        ...(quote.providerData?.mode === 'RANDOM_GYM'
+          ? { providerAssignmentToken: signProviderAssignment(input, quote.providerData) }
+          : {}),
         ...(quote.consultationProvider
           ? {
               consultationAssignmentToken: signConsultationAssignment(

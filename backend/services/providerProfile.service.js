@@ -31,10 +31,25 @@ async function getMyProfile(providerId) {
     return toMyProfile(provider);
 }
 
+async function getMyRegistrationStatus(providerId) {
+    const provider = await prisma.provider.findFirst({
+        where: { id: providerId, type: 'TRAINER', gymId: null },
+        select: { id: true, name: true, approvalStatus: true, submittedAt: true, createdAt: true, rejectionReason: true },
+    });
+    if (!provider) throw new AppError('NOT_FOUND', 'Trainer application not found');
+    return {
+        id: provider.id,
+        name: provider.name,
+        status: provider.approvalStatus,
+        submittedAt: provider.submittedAt || provider.createdAt,
+        decisionReason: provider.approvalStatus === 'REJECTED' ? provider.rejectionReason : null,
+    };
+}
+
 /** PUT /me/provider behaves as a partial update: only the fields you send change. */
 async function updateMyProfile(providerId, input) {
     const updated = await prisma.provider.update({ where: { id: providerId }, data: input, include: { gym: GYM } });
     return toMyProfile(updated);
 }
 
-module.exports = { getMyProfile, updateMyProfile };
+module.exports = { getMyProfile, updateMyProfile, getMyRegistrationStatus };

@@ -34,4 +34,31 @@ async function decide(gymId, actorId, decision, reason) {
     return { registration: updated, audit };
   });
 }
-module.exports = { getProfile, listRegistrations, decide };
+
+async function listTrainerApplications(status, page, limit) {
+  const where = { type: 'TRAINER', gymId: null, ...(status ? { approvalStatus: status } : {}) };
+  const [applications, total] = await Promise.all([
+    prisma.provider.findMany({ where, orderBy: { submittedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+      select: { id: true, type: true, name: true, email: true, phone: true, bio: true, specializations: true, experienceYears: true, certifications: true, createdAt: true, submittedAt: true, approvalStatus: true, reviewedAt: true, rejectionReason: true,
+        approvalAudits: { orderBy: { createdAt: 'desc' }, take: 1, select: { decision: true, reason: true, createdAt: true, superAdmin: { select: { id: true, name: true, email: true } } } },
+      },
+    }), prisma.provider.count({ where }),
+  ]);
+  return { applications, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+}
+
+async function decideTrainerApplication(providerId, actorId, decision, reason) {
+  return prisma.$transaction(async (tx) => {
+    const app = await tx.provider.findFirst({ where: { id: providerId, type: 'TRAINER', gymId: null }, select: { id: true, name: true, approvalStatus: true } });
+    if (!app) throw new AppError('NOT_FOUND', 'Trainer application not found');
+    if (app.approvalStatus !== 'PENDING') throw new AppError('ALREADY_EXISTS', 'Only pending trainer applications can be decided');
+    const changed = await tx.provider.updateMany({ where: { id: providerId, approvalStatus: 'PENDING' }, data: {
+      approvalStatus: decision, isActive: decision === 'APPROVED', reviewedAt: new Date(), reviewedBySuperAdminId: actorId,
+      rejectionReason: decision === 'REJECTED' ? reason : null,
+    } });
+    if (changed.count !== 1) throw new AppError('ALREADY_EXISTS', 'Trainer application has already been decided');
+    const audit = await tx.providerApprovalAudit.create({ data: { providerId, superAdminId: actorId, decision, reason: decision === 'REJECTED' ? reason : null } });
+    return { application: { ...app, approvalStatus: decision }, audit };
+  });
+}
+module.exports = { getProfile, listRegistrations, decide, listTrainerApplications, decideTrainerApplication };

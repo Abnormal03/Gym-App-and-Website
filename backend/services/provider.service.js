@@ -124,6 +124,7 @@ async function searchProvidersService({
   specialization,
   startsAt,
   endsAt,
+  includeIndependent,
 }) {
   const hasAvailabilityWindow = startsAt !== undefined || endsAt !== undefined;
   let availabilityWindow = null;
@@ -136,6 +137,7 @@ async function searchProvidersService({
 
   const where = {
     isActive: true,
+    approvalStatus: 'APPROVED',
   };
 
   const normalizedType = normalizeProviderType(type);
@@ -162,7 +164,12 @@ async function searchProvidersService({
     const id = toId(gymId, "gymId");
 
     if (availabilityWindow) {
-      where.gymId = id;
+      where.OR = [
+        { gymId: id },
+        ...(includeIndependent === true && normalizedType === 'TRAINER'
+          ? [{ gymId: null, type: 'TRAINER' }]
+          : []),
+      ];
     } else {
       where.OR = [
         { gymId: id },
@@ -170,6 +177,9 @@ async function searchProvidersService({
           type: "NUTRITION_CONSULTANT",
           gymId: null,
         },
+        ...(includeIndependent === true && normalizedType === 'TRAINER'
+          ? [{ type: 'TRAINER', gymId: null }]
+          : []),
       ];
     }
   }
@@ -210,7 +220,7 @@ async function searchProvidersService({
     return providers;
   }
 
-  const results = await Promise.all(
+    const results = await Promise.all(
     providers.map(async (provider) => {
       const starts = await getValidSessionStarts(
         prisma,
@@ -495,6 +505,7 @@ async function getPublicProviderPackages(providerId) {
     where: {
       id,
       isActive: true,
+      approvalStatus: 'APPROVED',
       type: {
         in: ["TRAINER", "PHYSIOTHERAPIST"],
       },
@@ -540,6 +551,7 @@ async function getPublicProviderAvailability(providerId) {
     where: {
       id,
       isActive: true,
+      approvalStatus: 'APPROVED',
       type: {
         in: ["TRAINER", "PHYSIOTHERAPIST"],
       },
@@ -599,6 +611,7 @@ async function getPublicProvidersAtGym(gymId, { type, startsAt, endsAt }) {
     where: {
       gymId: id,
       isActive: true,
+      approvalStatus: 'APPROVED',
       type: normalizedType
         ? normalizedType
         : { in: ["TRAINER", "PHYSIOTHERAPIST"] },
@@ -638,6 +651,7 @@ async function getPublicProviderDetails(providerId) {
     where: {
       id,
       isActive: true,
+      approvalStatus: 'APPROVED',
       type: {
         in: ["TRAINER", "PHYSIOTHERAPIST", "NUTRITION_CONSULTANT"],
       },
@@ -780,6 +794,25 @@ async function getMemberProviderDetail(providerId, { startsAt, endsAt } = {}) {
   return getPublicProviderDetails(providerId, startsAt, endsAt);
 }
 
+async function getPublicGymTrainerOffers(gymIdParam) {
+  const gymId = toId(gymIdParam, 'gymId');
+  const gym = await prisma.gym.findFirst({ where: { id: gymId, isActive: true, approvalStatus: 'APPROVED' }, select: { id: true } });
+  if (!gym) throw new AppError('NOT_FOUND', 'Gym not found');
+  const providers = await prisma.provider.findMany({
+    where: { gymId, type: 'TRAINER', isActive: true, approvalStatus: 'APPROVED' },
+    select: { packages: { where: { isActive: true }, select: { id: true, name: true, sessionCount: true, validityDays: true, price: true } } },
+  });
+  const offers = new Map();
+  for (const provider of providers) {
+    for (const pkg of provider.packages) {
+      const price = Number(pkg.price);
+      const key = `${pkg.sessionCount}|${pkg.validityDays}|${price.toFixed(2)}`;
+      if (!offers.has(key)) offers.set(key, { providerPackageId: pkg.id, name: pkg.name, sessionCount: pkg.sessionCount, validityDays: pkg.validityDays, price });
+    }
+  }
+  return Array.from(offers.values()).sort((a, b) => a.price - b.price || a.sessionCount - b.sessionCount);
+}
+
 module.exports = {
   searchProvidersService,
   createProvider,
@@ -793,4 +826,5 @@ module.exports = {
   getMemberProviderDetail,
   getPublicProviderDetails,
   getPublicProvidersAtGym: getPublicProvidersAtGym,
+  getPublicGymTrainerOffers,
 };

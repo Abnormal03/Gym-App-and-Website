@@ -6,5 +6,10 @@ const service = require('../services/providerProfile.service');
 
 exports.get = asyncHandler(async (req, res) => ok(res, await service.getMyProfile(req.auth.providerId)));
 
+exports.registrationStatus = asyncHandler(async (req, res) => {
+    const registration = await service.getMyRegistrationStatus(req.auth.id);
+    res.json({ success: true, registration });
+});
+
 exports.update = asyncHandler(async (req, res) =>
     ok(res, await service.updateMyProfile(req.auth.providerId, v.updateProfile.parse(req.body))));

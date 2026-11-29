@@ -99,9 +99,12 @@ function normalizeLegacyPayload(p) {
 async function loadProvider(id) {
   const p = await prisma.provider.findUnique({
     where: { id },
-    select: { id: true, type: true, gymId: true, isActive: true, mustChangePassword: true },
+    select: { id: true, type: true, gymId: true, isActive: true, approvalStatus: true, mustChangePassword: true },
   });
-  if (!p || !p.isActive) throw new AppError('UNAUTHORIZED', 'Account not found or deactivated');
+  if (p && p.type === 'TRAINER' && p.gymId === null && ['PENDING', 'REJECTED'].includes(p.approvalStatus)) {
+    return { role: 'TRAINER_PENDING', id: p.id, pendingTrainerId: p.id, pendingTrainerStatus: p.approvalStatus };
+  }
+  if (!p || !p.isActive || p.approvalStatus !== 'APPROVED') throw new AppError('UNAUTHORIZED', 'Account not found or deactivated');
   return { role: p.type, id: p.id, providerId: p.id, gymId: p.gymId, mustChangePassword: p.mustChangePassword };
 }
 

@@ -63,6 +63,11 @@ const requestPayout = async (auth, gymIdParam) => {
         await tx.$queryRaw`
             SELECT "id" FROM "Provider" WHERE "id" = ${providerId} FOR UPDATE
         `;
+        const provider = await tx.provider.findUnique({
+            where: { id: providerId },
+            select: { gymId: true, type: true },
+        });
+        if (!provider) throw new AppError('NOT_FOUND', 'Provider not found');
 
         const available = await tx.earning.findMany({
             where: {
@@ -89,6 +94,7 @@ const requestPayout = async (auth, gymIdParam) => {
                 gymId,
                 amount: totalAmount,
                 status: 'PENDING',
+                payoutRoute: provider.type === 'TRAINER' && provider.gymId == null ? 'SUPER_ADMIN' : 'GYM_ADMIN',
             },
         });
 
@@ -133,6 +139,7 @@ const getAdminPayouts = async (auth, { status, gymId }) => {
 
     const where = {
         gymId: { in: targetGymIds },
+        payoutRoute: 'GYM_ADMIN',
     };
 
     if (status) {
@@ -171,13 +178,14 @@ const markPayoutPaid = async (auth, payoutIdParam, { method, reference }) => {
 
     return prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw`
-            SELECT "id", "gymId", "status" FROM "PayoutRequest"
+            SELECT "id", "gymId", "status", "payoutRoute" FROM "PayoutRequest"
             WHERE "id" = ${payoutRequestId}
             FOR UPDATE
         `;
         const locked = rows[0];
 
         if (!locked) throw new AppError('NOT_FOUND', 'Payout request not found');
+        if (locked.payoutRoute !== 'GYM_ADMIN') throw new AppError('FORBIDDEN', 'This payout is managed by the platform');
 
         const gym = await tx.gym.findUnique({
             where: { id: locked.gymId },
@@ -217,13 +225,14 @@ const rejectPayout = async (auth, payoutIdParam, { note }) => {
 
     return prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw`
-            SELECT "id", "gymId", "status" FROM "PayoutRequest"
+            SELECT "id", "gymId", "status", "payoutRoute" FROM "PayoutRequest"
             WHERE "id" = ${payoutRequestId}
             FOR UPDATE
         `;
         const locked = rows[0];
 
         if (!locked) throw new AppError('NOT_FOUND', 'Payout request not found');
+        if (locked.payoutRoute !== 'GYM_ADMIN') throw new AppError('FORBIDDEN', 'This payout is managed by the platform');
 
         const gym = await tx.gym.findUnique({
             where: { id: locked.gymId },
@@ -259,6 +268,49 @@ const rejectPayout = async (auth, payoutIdParam, { note }) => {
     });
 };
 
+/** Platform settlement queue for independent trainers. */
+const getSuperAdminPayouts = async ({ status }) => {
+    const where = { payoutRoute: 'SUPER_ADMIN' };
+    if (status) {
+        if (!['PENDING', 'PAID', 'REJECTED'].includes(status)) throw new AppError('VALIDATION', `Invalid status ${status}`);
+        where.status = status;
+    }
+    return prisma.payoutRequest.findMany({
+        where,
+        include: {
+            provider: { select: { id: true, name: true, type: true, email: true, phone: true, sharePercent: true } },
+            gym: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+    });
+};
+
+const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, reference, note } = {}) => {
+    const payoutRequestId = toId(payoutIdParam, 'payoutRequestId');
+    const validMethods = ['CASH', 'BANK_TRANSFER', 'OTHER'];
+    return prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw`
+            SELECT "id", "status", "payoutRoute" FROM "PayoutRequest"
+            WHERE "id" = ${payoutRequestId} FOR UPDATE
+        `;
+        const locked = rows[0];
+        if (!locked) throw new AppError('NOT_FOUND', 'Payout request not found');
+        if (locked.payoutRoute !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'This payout belongs to a gym admin');
+        if (locked.status !== 'PENDING') throw new AppError('VALIDATION', 'Only pending payout requests can be decided');
+        const updated = await tx.payoutRequest.update({
+            where: { id: payoutRequestId },
+            data: decision === 'PAID'
+                ? { status: 'PAID', paidMethod: validMethods.includes(method) ? method : 'OTHER', paidReference: reference || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId }
+                : { status: 'REJECTED', note: note || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId },
+        });
+        await tx.earning.updateMany({
+            where: { payoutRequestId },
+            data: decision === 'PAID' ? { status: 'PAID' } : { status: 'AVAILABLE', payoutRequestId: null },
+        });
+        return updated;
+    });
+};
+
 module.exports = {
     getMyEarnings,
     requestPayout,
@@ -266,4 +318,6 @@ module.exports = {
     getAdminPayouts,
     markPayoutPaid,
     rejectPayout,
+    getSuperAdminPayouts,
+    decideSuperAdminPayout,
 };

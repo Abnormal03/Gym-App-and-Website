@@ -12,6 +12,7 @@ const bookableProviderRoles = ['TRAINER', 'PHYSIOTHERAPIST'];
 const consultantRoles = ['NUTRITION_CONSULTANT'];
 
 router.get('/me/provider', ...requireRole(...providerRoles), profile.get);
+router.get('/me/registration', ...requireRole('TRAINER_PENDING', 'TRAINER'), profile.registrationStatus);
 router.put('/me/provider', ...requireRole(...providerRoles), profile.update);
 
 router.get('/me/availability', ...requireRole(...bookableProviderRoles), availability.get);

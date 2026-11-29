@@ -15,6 +15,7 @@ const {
 
 const {
   getGymProvidersController,
+  getGymTrainerOffersController,
 } = require("../controllers/provider.controller");
 
 const { protect, requireRole } = require("../middleware/auth.middleware");
@@ -46,6 +47,7 @@ router.get("/:id/availability", protect, checkAvailability);
 
 // Get providers belonging to a gym
 router.get("/:id/providers", protect, getGymProvidersController);
+router.get("/:id/trainer-offers", protect, getGymTrainerOffersController);
 
 // Get gym details by ID
 router.get("/:id", protect, getGymDetails);

@@ -185,6 +185,22 @@ const changePassword = asyncHandler(async (req, res) => {
 
 const me = asyncHandler(async (req, res) => ok(res, await service.getMe(req.auth)));
 
+const trainerRegistrationSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(8).max(72).regex(/[A-Za-z]/).regex(/\d/),
+  phone: z.string().trim().max(30).optional(),
+  bio: z.string().trim().max(2000).optional(),
+  specializations: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  experienceYears: z.number().int().min(0).max(60).optional(),
+  certifications: z.array(z.string().url().max(2048).refine((value) => /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(value), 'Certificate must be an uploaded Cloudinary image URL')).max(2).optional(),
+}).strict();
+const registerTrainer = asyncHandler(async (req, res) => {
+  const body = trainerRegistrationSchema.parse(req.body);
+  const registration = await service.registerIndependentTrainer(body);
+  return res.status(201).json({ success: true, registration });
+});
+
 module.exports = {
   adminLogin,
   superAdminLogin,
@@ -193,5 +209,6 @@ module.exports = {
   providerLogin,
   staffLogin,
   changePassword,
-  me
+  me,
+  registerTrainer,
 };

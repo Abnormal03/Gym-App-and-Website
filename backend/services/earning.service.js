@@ -25,11 +25,14 @@ async function creditSessionEarning(tx, sessionId) {
         include: {
             purchase: true,
             provider: { select: { id: true, gymId: true, sharePercent: true } },
+            booking: { select: { gymId: true } },
         },
     });
     if (!session) throw new AppError('NOT_FOUND', 'Session not found');
     if (session.status !== 'COMPLETED') throw new AppError('VALIDATION', 'Only completed sessions earn money');
-    if (session.provider.gymId == null) throw new AppError('VALIDATION', 'Provider has no gym to be paid by');
+    // The booking gym owns the operational context even when the trainer is private.
+    // Payout routing is determined from Provider.gymId, not from this reporting gym.
+    const earningGymId = session.booking.gymId;
 
     const { purchase } = session;
     // How many sessions of this package were already credited = this session's position (0-based).
@@ -44,7 +47,7 @@ async function creditSessionEarning(tx, sessionId) {
     return tx.earning.create({
         data: {
             providerId: session.provider.id,
-            gymId: session.provider.gymId,
+            gymId: earningGymId,
             orderItemId: purchase.orderItemId,
             sessionId,
             amount: amounts[alreadyCredited],

@@ -4,6 +4,7 @@ const {
   getPublicProviderAvailability,
   getPublicProvidersAtGym,
   getPublicProviderDetails,
+  getPublicGymTrainerOffers,
 
   // Gym admin provider management
   createProvider: createProviderService,
@@ -13,10 +14,20 @@ const {
   resetProviderPassword: resetProviderPasswordService,
 } = require("../services/provider.service");
 
+const getGymTrainerOffersController = async (req, res, next) => {
+  try {
+    const offers = await getPublicGymTrainerOffers(req.params.id);
+    return res.json({ success: true, offers });
+  } catch (error) {
+    if (error.code === 'NOT_FOUND' || error.code === 'VALIDATION') return res.status(error.code === 'NOT_FOUND' ? 404 : 400).json({ success: false, message: error.message });
+    return next(error);
+  }
+};
+
 // GET /api/providers/search?name=&type=&gymId=&specialization=&startsAt=&endsAt=
 const searchProviders = async (req, res, next) => {
   try {
-    const { name, type, gymId, specialization, startsAt, endsAt } = req.query;
+    const { name, type, gymId, specialization, startsAt, endsAt, includeIndependent } = req.query;
 
     const providers = await searchProvidersService({
       name,
@@ -25,6 +36,7 @@ const searchProviders = async (req, res, next) => {
       specialization,
       startsAt,
       endsAt,
+      includeIndependent: includeIndependent === 'true',
     });
 
     return res.status(200).json({
@@ -338,6 +350,7 @@ const resetProviderPasswordController = async (req, res, next) => {
 module.exports = {
   // Existing controllers
   searchProviders,
+  getGymTrainerOffersController,
   getProviderPackages,
   getProviderAvailability,
   getGymProvidersController,

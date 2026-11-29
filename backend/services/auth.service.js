@@ -100,8 +100,9 @@ function signActorToken({ role, id }) {
 
 const publicProvider = (p) => ({
     id: p.id,
-    role: p.type,
+  role: p.type === 'TRAINER' && p.gymId === null && p.approvalStatus !== 'APPROVED' ? 'TRAINER_PENDING' : p.type,
     type: p.type,
+  approvalStatus: p.approvalStatus,
     name: p.name,
     email: p.email,
     phone: p.phone,
@@ -124,6 +125,14 @@ async function loginProvider(email, password) {
     const provider = await prisma.provider.findUnique({ where: { email: normalizeEmail(email) } });
     const passwordOk = await bcrypt.compare(password, provider ? provider.password : DUMMY_HASH);
     if (!provider || !passwordOk) throw new AppError('UNAUTHORIZED', 'Invalid email or password');
+    const applicationOnly = provider.type === 'TRAINER' && provider.gymId === null && ['PENDING', 'REJECTED'].includes(provider.approvalStatus);
+    if (applicationOnly) {
+        return {
+            token: signActorToken({ role: provider.type, id: provider.id }),
+            mustChangePassword: false,
+            user: publicProvider(provider),
+        };
+    }
     if (!provider.isActive) throw new AppError('FORBIDDEN', 'This account is deactivated');
 
     return {
@@ -131,6 +140,34 @@ async function loginProvider(email, password) {
         mustChangePassword: provider.mustChangePassword,
         user: publicProvider(provider),
     };
+}
+
+async function registerIndependentTrainer(input) {
+    const email = normalizeEmail(input.email);
+    const conflict = await Promise.all([
+        prisma.user.findUnique({ where: { email }, select: { id: true } }),
+        prisma.gymAdmin.findUnique({ where: { email }, select: { id: true } }),
+        prisma.gymStaff.findUnique({ where: { email }, select: { id: true } }),
+        prisma.superAdmin.findUnique({ where: { email }, select: { id: true } }),
+        prisma.provider.findUnique({ where: { email }, select: { id: true } }),
+    ]);
+    if (conflict.some(Boolean)) throw new AppError('ALREADY_EXISTS', 'Email already in use');
+    try {
+        const provider = await prisma.provider.create({
+            data: {
+                type: 'TRAINER', gymId: null, name: input.name.trim(), email,
+                password: await bcrypt.hash(input.password, SALT_ROUNDS), phone: input.phone?.trim() || null,
+                bio: input.bio?.trim() || null, specializations: input.specializations || [],
+                experienceYears: input.experienceYears ?? 0, certifications: input.certifications || [],
+                mustChangePassword: false, isActive: false, approvalStatus: 'PENDING', submittedAt: new Date(),
+            },
+            select: { id: true, name: true, email: true, approvalStatus: true, createdAt: true },
+        });
+        return provider;
+    } catch (error) {
+        if (error.code === 'P2002') throw new AppError('ALREADY_EXISTS', 'Email already in use');
+        throw error;
+    }
 }
 
 async function loginStaff(email, password) {
@@ -188,5 +225,5 @@ module.exports = {
     checkExist,
     createUser,
     checkAdmin,
-    loginProvider, loginStaff, changePassword, getMe, signActorToken
+    loginProvider, loginStaff, changePassword, getMe, signActorToken, registerIndependentTrainer
 }

@@ -70,6 +70,9 @@ model SuperAdmin {
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
   decisions GymApprovalAudit[]
+  payoutDecisions PayoutRequest[] @relation("PayoutSuperAdminDecision")
+  providerDecisions ProviderApprovalAudit[]
+  reviewedProviders Provider[] @relation("ProviderReviewedBy")
 }
 
 model GymApprovalAudit {
@@ -212,6 +215,11 @@ model Provider {
   certifications     String[]
   sharePercent       Int                       @default(100)
   isActive           Boolean                   @default(true)
+  approvalStatus     ProviderApprovalStatus     @default(APPROVED)
+  submittedAt        DateTime?
+  reviewedAt         DateTime?
+  reviewedBySuperAdminId Int?
+  rejectionReason   String?
   ratingAvg          Float                     @default(0)
   ratingCount        Int                       @default(0)
   sessionsCompleted  Int                       @default(0)
@@ -225,6 +233,8 @@ model Provider {
   orderItems         OrderItem[]
   payoutRequests     PayoutRequest[]
   gym                Gym?                      @relation(fields: [gymId], references: [id])
+  reviewedBySuperAdmin SuperAdmin?             @relation("ProviderReviewedBy", fields: [reviewedBySuperAdminId], references: [id], onDelete: SetNull)
+  approvalAudits     ProviderApprovalAudit[]
   availability       ProviderAvailability[]
   packages           ProviderPackage[]
   purchases          ProviderPackagePurchase[]
@@ -233,6 +243,20 @@ model Provider {
   badges             UserBadge[]
 
   @@index([gymId, type, isActive])
+}
+
+model ProviderApprovalAudit {
+  id           Int                     @id @default(autoincrement())
+  providerId   Int
+  superAdminId Int
+  decision     ProviderApprovalDecision
+  reason       String?
+  createdAt    DateTime                @default(now())
+  provider     Provider                @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  superAdmin   SuperAdmin              @relation(fields: [superAdminId], references: [id])
+
+  @@index([providerId, createdAt])
+  @@index([superAdminId, createdAt])
 }
 
 model ProviderAvailability {
@@ -524,12 +548,16 @@ model PayoutRequest {
   createdAt        DateTime      @default(now())
   decidedAt        DateTime?
   decidedByAdminId Int?
+  payoutRoute      PayoutRoute @default(GYM_ADMIN)
+  decidedBySuperAdminId Int?
   earnings         Earning[]
   decidedBy        GymAdmin?     @relation(fields: [decidedByAdminId], references: [id])
+  decidedBySuperAdmin SuperAdmin? @relation("PayoutSuperAdminDecision", fields: [decidedBySuperAdminId], references: [id])
   gym              Gym           @relation(fields: [gymId], references: [id])
   provider         Provider      @relation(fields: [providerId], references: [id])
 
   @@index([gymId, status])
+  @@index([payoutRoute, status])
 }
 
 model PlatformSetting {
@@ -566,6 +594,17 @@ enum ProviderType {
   TRAINER
   PHYSIOTHERAPIST
   NUTRITION_CONSULTANT
+}
+
+enum ProviderApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProviderApprovalDecision {
+  APPROVED
+  REJECTED
 }
 
 enum Period {
@@ -609,6 +648,11 @@ enum PayoutStatus {
   PENDING
   PAID
   REJECTED
+}
+
+enum PayoutRoute {
+  GYM_ADMIN
+  SUPER_ADMIN
 }
 
 enum PayoutMethod {
