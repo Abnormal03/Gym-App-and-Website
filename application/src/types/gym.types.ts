@@ -62,6 +62,7 @@ export type ProviderType =
 /** Public provider fields returned by member-facing provider endpoints. */
 export interface Provider {
   id: number;
+  gymId?: number | null;
   name: string;
   type?: ProviderType;
   rating?: number;

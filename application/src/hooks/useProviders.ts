@@ -7,6 +7,7 @@ export const useProviders = (
   type?: ProviderType,
   startsAt?: string,
   endsAt?: string,
+  includeIndependent = false,
 ) => {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,7 +19,7 @@ export const useProviders = (
     setLoading(true);
     setError(null);
     try {
-      const result = await providerService.search({ gymId, type, startsAt, endsAt });
+      const result = await providerService.search({ gymId, type, startsAt, endsAt, includeIndependent });
       if (requestId.current === current) setProviders(result);
     } catch (err) {
        if (requestId.current !== current) return;
@@ -32,7 +33,7 @@ export const useProviders = (
     } finally {
        if (requestId.current === current) setLoading(false);
     }
-  }, [gymId, type, startsAt, endsAt]);
+  }, [gymId, type, startsAt, endsAt, includeIndependent]);
 
   useEffect(() => {
     void fetchProviders();

@@ -26,6 +26,7 @@ export interface PendingBooking {
 export type PendingSupportChoice =
   | {
       type: 'trainer';
+      assignmentMode?: 'RANDOM_GYM';
       id: number;
       name: string;
       packageId: number;

@@ -60,7 +60,9 @@ export default function BookingNewScreen() {
     if (store.supportChoice) {
       if (!store.supportChoice.packageId) return null;
       request.provider = {
-        providerId: store.supportChoice.id,
+        ...(store.supportChoice.type === 'trainer' && store.supportChoice.assignmentMode === 'RANDOM_GYM'
+          ? { mode: 'RANDOM_GYM' as const }
+          : { mode: 'PRIVATE' as const, providerId: store.supportChoice.id }),
         providerPackageId: store.supportChoice.packageId,
         firstSessionStartsAt:
           store.supportChoice.firstSessionStartsAt || store.slotStart,
@@ -186,9 +188,15 @@ export default function BookingNewScreen() {
         ...(checkoutRequest.consultation
           ? { consultation: { assignmentToken: quote.consultationAssignmentToken } }
           : {}),
+        ...(checkoutRequest.provider?.mode === 'RANDOM_GYM'
+          ? { provider: { ...checkoutRequest.provider, assignmentToken: quote.providerAssignmentToken } }
+          : {}),
       };
       if (checkoutRequest.consultation && !quote.consultationAssignmentToken) {
         throw new Error("The consultant quote expired. Please refresh the quote.");
+      }
+      if (checkoutRequest.provider?.mode === 'RANDOM_GYM' && !quote.providerAssignmentToken) {
+        throw new Error("The trainer assignment quote expired. Please refresh the quote.");
       }
       const checkoutResponse = await bookingService.createCheckout(checkoutRequestForCreation);
       if (!checkoutResponse.success || !checkoutResponse.data?.bookingId)

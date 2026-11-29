@@ -63,6 +63,11 @@ const getPayload = (response: unknown): RecordValue => {
 };
 
 export const providerService = {
+  getTrainerOffers: async (gymId: number): Promise<Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }>> => {
+    const response = await api.get(`/gyms/${gymId}/trainer-offers`);
+    const payload = asRecord(unwrapApiResponse(response));
+    return Array.isArray(payload.offers) ? payload.offers as Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }> : [];
+  },
   search: async (filters: {
     gymId?: number;
     type?: ProviderType;
@@ -70,6 +75,7 @@ export const providerService = {
     specialization?: string;
     startsAt?: string;
     endsAt?: string;
+    includeIndependent?: boolean;
   }): Promise<Provider[]> => {
     const response = await api.get('/providers/search', {
       params: {
@@ -81,6 +87,7 @@ export const providerService = {
           : {}),
         ...(filters.startsAt ? { startsAt: filters.startsAt } : {}),
         ...(filters.endsAt ? { endsAt: filters.endsAt } : {}),
+        ...(filters.includeIndependent ? { includeIndependent: true } : {}),
       },
     });
     const unwrapped = unwrapApiResponse(response);

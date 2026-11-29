@@ -9,9 +9,11 @@ export interface CheckoutRequest {
   startsAt: string;
   durationMinutes: number;
   provider?: {
-    providerId: number;
+    mode?: 'DIRECT' | 'PRIVATE' | 'RANDOM_GYM';
+    providerId?: number;
     providerPackageId: number;
     firstSessionStartsAt: string;
+    assignmentToken?: string;
   };
   consultation?: { consultantId?: number; assignmentToken?: string };
   /** Use the app's registered deep link for Chapa's post-payment return. */
@@ -33,6 +35,7 @@ export interface CheckoutQuoteResponse {
     items: CheckoutQuoteItem[];
     total: number | string;
     consultationAssignmentToken?: string;
+    providerAssignmentToken?: string;
   };
 }
 

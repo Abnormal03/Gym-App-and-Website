@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Image,
@@ -45,6 +45,7 @@ export default function TrainerListScreen() {
     "TRAINER",
     slotStart ?? undefined,
     providerWindowEnd,
+    true,
   );
   const trainers = useMemo(
     () =>
@@ -67,6 +68,13 @@ export default function TrainerListScreen() {
   const [sort, setSort] = useState("Highest Rated");
   const [selectedPkgId, setSelectedPkgId] = useState<number>();
   const [randomSelected, setRandomSelected] = useState(false);
+  const [trainerOffers, setTrainerOffers] = useState<Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }>>([]);
+  const [offersError, setOffersError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!gymId) return;
+    providerService.getTrainerOffers(gymId).then(setTrainerOffers).catch((err) => setOffersError(err instanceof Error ? err.message : 'Unable to load trainer packages'));
+  }, [gymId]);
 
   const [state, setState] = useState<states>("Select Trainer");
   const sortedTrainers = useMemo(() => {
@@ -82,6 +90,7 @@ export default function TrainerListScreen() {
     }
     return [...trainers].sort((a, b) => b.rating - a.rating);
   }, [sort, trainers]);
+  const privateTrainers = sortedTrainers.filter((trainer) => trainer.gymId == null);
 
   const pkgs = async (id: number) => {
     setTrainerPackages(null);
@@ -110,7 +119,9 @@ export default function TrainerListScreen() {
   const handleContinue = async () => {
     if (randomSelected) {
       try {
-        await clearSupportChoice();
+        const offer = trainerOffers.find((item) => item.providerPackageId === selectedPkgId);
+        if (!offer || !slotStart) return;
+        await saveSupportChoice({ type: 'trainer', assignmentMode: 'RANDOM_GYM', id: 0, name: 'Any available gym trainer', packageId: offer.providerPackageId, packageName: offer.name, price: offer.price, firstSessionStartsAt: slotStart });
         router.push("/booking/customize/nutrition-advisor");
       } catch (error) {
         Alert.alert(
@@ -203,7 +214,7 @@ export default function TrainerListScreen() {
             <Text style={{ color: theme.error, paddingHorizontal: 20 }}>
               {error}
             </Text>
-          ) : sortedTrainers.length === 0 ? (
+          ) : privateTrainers.length === 0 && trainerOffers.length === 0 ? (
             <Text style={{ color: theme.muted, paddingHorizontal: 20 }}>
               No trainers are available at this gym during your booking hours.
             </Text>
@@ -218,7 +229,7 @@ export default function TrainerListScreen() {
                   setSelectedId(undefined);
                   setSelectedPkgId(undefined);
                   setTrainerPackages([]);
-                  setState("Continue");
+                  setState("Select Package");
                 }}
                 style={[
                   styles.randomCard,
@@ -240,7 +251,20 @@ export default function TrainerListScreen() {
                 </View>
                 <SelectionMark selected={randomSelected} theme={theme} />
               </Pressable>
-              {sortedTrainers.map((trainer) => {
+              {randomSelected && (
+                <View style={{ gap: 10, paddingHorizontal: 4 }}>
+                  <Text style={[styles.specialty, { color: theme.muted }]}>Choose a package. We randomly assign an available gym trainer who offers these same terms.</Text>
+                  {offersError ? <Text style={{ color: theme.error }}>{offersError}</Text> : trainerOffers.map((offer) => {
+                    const selected = selectedPkgId === offer.providerPackageId;
+                    return <Pressable key={offer.providerPackageId} onPress={() => { setSelectedPkgId(offer.providerPackageId); setState('Continue'); }} accessibilityRole="radio" accessibilityState={{ selected }} style={[styles.trainerCard, { backgroundColor: theme.card, borderColor: selected ? theme.primary : theme.border }]}>
+                      <View style={styles.trainerCopy}><Text style={[styles.name, { color: theme.foreground }]}>{offer.name}</Text><Text style={[styles.specialty, { color: theme.muted }]}>{offer.sessionCount} sessions · valid {offer.validityDays} days</Text><Text style={[styles.meta, { color: theme.primary, fontWeight: '700' }]}>ETB {Number(offer.price).toFixed(2)}</Text></View>
+                      <SelectionMark selected={selected} theme={theme} />
+                    </Pressable>;
+                  })}
+                  {!trainerOffers.length && !offersError && <Text style={[styles.specialty, { color: theme.muted }]}>No trainer packages are listed at this gym.</Text>}
+                </View>
+              )}
+              {privateTrainers.map((trainer) => {
                 const selected = trainer.id === selectedId;
                 return (
                   <View
@@ -307,6 +331,9 @@ export default function TrainerListScreen() {
                           style={[styles.specialty, { color: theme.muted }]}
                         >
                           {trainer.specialization ?? "General trainer"}
+                        </Text>
+                        <Text style={[styles.meta, { color: theme.primary, fontWeight: "600" }]}>
+                          {trainer.gymId == null ? "Private trainer · works across gyms" : "Gym-affiliated trainer"}
                         </Text>
                         <Text style={[styles.meta, { color: theme.muted }]}>
                           ☆ {trainer.rating.toFixed(2)} · {trainer.experienceYears === null ? "Experience not listed" : `${trainer.experienceYears} yrs experience`}
