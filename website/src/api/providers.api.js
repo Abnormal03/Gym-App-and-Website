@@ -1,8 +1,10 @@
 import { api, clean } from './client';
 
 export const providersApi = {
+  registrationStatus: () => api.get('/api/providers/me/registration'),
   // Member token required
   search: async (params) => (await api.get('/api/providers/search', clean(params))).providers || [],
+  trainerOffers: async (gymId) => (await api.get(`/api/gyms/${gymId}/trainer-offers`)).offers || [],
   reviews: async (id, params) => (await api.get(`/api/providers/${id}/reviews`, clean(params))).data,
   // Provider or admin token. `gymId` is required for admins.
   leaderboard: async (params) => (await api.get('/api/leaderboard/providers', clean(params))).data,

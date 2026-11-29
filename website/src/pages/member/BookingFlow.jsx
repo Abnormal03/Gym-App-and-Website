@@ -24,7 +24,7 @@ const DURATIONS = [30, 60, 90, 120, 150, 180, 210, 240];
 const SESSION_MINUTES = 60; // BR-05 default session length
 const EMPTY = {
   packageId: '', bookingType: 'SINGLE', headcount: 1, date: '', time: '', duration: 60,
-  coachType: 'none', provider: null, providerPackageId: '', firstSession: '',
+  coachType: 'none', provider: null, providerPackageId: '', firstSession: '', randomTrainer: false,
   wantsConsult: false, consultant: null,
 };
 
@@ -153,7 +153,8 @@ function SlotStep({ gym, packages, draft, patch, onNext }) {
 
 function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
   const type = draft.coachType;
-  const providers = useAsync(() => providersApi.search({ gymId: gym.id, type }), [gym.id, type], { enabled: type !== 'none' });
+  const providers = useAsync(() => providersApi.search({ gymId: gym.id, type, ...(type === 'TRAINER' ? { includeIndependent: true } : {}) }), [gym.id, type], { enabled: type !== 'none' });
+  const trainerOffers = useAsync(() => providersApi.trainerOffers(gym.id), [gym.id], { enabled: type === 'TRAINER' });
   const profile = useAsync(() => providersApi.profile(draft.provider.id), [draft.provider?.id], { enabled: Boolean(draft.provider) });
   const prof = profile.data?.provider || profile.data || {};
   const pkgs = asList(prof.packages).filter((p) => p.isActive !== false);
@@ -164,10 +165,14 @@ function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
   const earliest = toAddisInput(startsAt);
   const windowFits = Number(draft.duration) >= SESSION_MINUTES;
   const sessionOk = draft.firstSession && draft.firstSession >= earliest && draft.firstSession <= latest;
-  const ready = type === 'none' || (draft.provider && chosenPkg && sessionOk);
+  const offers = asList(trainerOffers.data, 'offers');
+  const randomOffer = offers.find((offer) => String(offer.providerPackageId) === String(draft.providerPackageId));
+  const ready = type === 'none' || (draft.randomTrainer && randomOffer && sessionOk) || (draft.provider && chosenPkg && sessionOk);
 
-  const pickType = (t) => patch({ coachType: t, provider: null, providerPackageId: '', firstSession: '' });
-  const pickProvider = (p) => patch({ provider: p, providerPackageId: '', firstSession: '' });
+  const pickType = (t) => patch({ coachType: t, provider: null, providerPackageId: '', firstSession: '', randomTrainer: false });
+  const pickProvider = (p) => patch({ provider: p, providerPackageId: '', firstSession: '', randomTrainer: false });
+  const gymTrainers = (providers.data || []).filter((p) => p.gymId != null);
+  const selectableProviders = type === 'TRAINER' ? (providers.data || []).filter((p) => p.gymId == null) : (providers.data || []);
 
   return (
     <div className="space-y-6">
@@ -186,7 +191,8 @@ function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
             <EmptyState title="No one listed yet" message="You can continue without a coach." action={<Button variant="secondary" onClick={() => pickType('none')}>Continue without</Button>} />
           ) : (
             <ul className="grid gap-3 md:grid-cols-2">
-              {providers.data.map((p) => {
+              {type === 'TRAINER' && gymTrainers.length > 0 && <li className="md:col-span-2"><button type="button" aria-pressed={draft.randomTrainer} onClick={() => patch({ randomTrainer: true, provider: null, providerPackageId: '', firstSession: toAddisInput(startsAt) })} className={`card w-full p-4 text-left hover:border-brand ${draft.randomTrainer ? 'border-brand ring-2 ring-brand/20' : ''}`}><span className="block font-medium">Any available gym trainer</span><span className="block text-sm text-ink-500">The backend randomly assigns a trainer who is available for your session.</span></button></li>}
+              {selectableProviders.map((p) => {
                 const on = draft.provider?.id === p.id;
                 return (
                   <li key={p.id}>
@@ -195,6 +201,7 @@ function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{p.name}</span>
                         <span className="block truncate text-sm text-ink-500">{p.specializations?.join(', ') || `${p.experienceYears || 0} yrs experience`}</span>
+                        {type === 'TRAINER' && <span className="mt-1 inline-flex rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-600">Private trainer · works across gyms</span>}
                         <Stars value={p.ratingAvg || 0} count={p.ratingCount || 0} />
                       </span>
                       {on && <Check className="ml-auto h-5 w-5 text-brand" aria-label="Selected" />}
@@ -206,6 +213,8 @@ function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
           )}
         </Card>
       )}
+
+      {draft.randomTrainer && type === 'TRAINER' && <Card title="Choose a trainer package"><p className="mb-3 text-sm text-ink-500">The assignment is limited to gym trainers with the same package session count, validity, and price.</p>{trainerOffers.loading && !trainerOffers.data ? <Spinner label="Loading trainer packages" /> : trainerOffers.error ? <ErrorState error={trainerOffers.error} onRetry={trainerOffers.reload} /> : offers.length === 0 ? <EmptyState title="No trainer packages available" /> : <div className="grid gap-3 md:grid-cols-2">{offers.map((offer) => { const selected = String(offer.providerPackageId) === String(draft.providerPackageId); return <button key={offer.providerPackageId} type="button" aria-pressed={selected} onClick={() => patch({ providerPackageId: offer.providerPackageId, firstSession: toAddisInput(startsAt) })} className={`card p-4 text-left hover:border-brand ${selected ? 'border-brand ring-2 ring-brand/20' : ''}`}><p className="font-medium">{offer.name}</p><p className="text-sm text-ink-500">{offer.sessionCount} sessions · valid {offer.validityDays} days</p><p className="mt-1 text-lg font-semibold text-brand">{formatMoney(offer.price)}</p></button>; })}</div>}</Card>}
 
       {draft.provider && windowFits && (
         <Card title={`${draft.provider.name}'s packages`}>
@@ -322,6 +331,10 @@ function SummaryStep({ gym, pkg, draft, body, startsAt, endIso, onBack, onEditSl
       if (body.consultation) {
         request.consultation = { assignmentToken: quote.data.consultationAssignmentToken };
       }
+      if (body.provider?.mode === 'RANDOM_GYM') {
+        if (!quote.data.providerAssignmentToken) throw new Error('The trainer quote expired. Review your selection again.');
+        request.provider = { ...body.provider, assignmentToken: quote.data.providerAssignmentToken };
+      }
       let created;
       try {
         created = await checkoutApi.create(request);
@@ -358,7 +371,7 @@ function SummaryStep({ gym, pkg, draft, body, startsAt, endIso, onBack, onEditSl
           <div><dt className="text-sm text-ink-500">When</dt><dd>{formatRange(startsAt, endIso)}</dd></div>
           <div><dt className="text-sm text-ink-500">Package</dt><dd>{pkg.name}</dd></div>
           <div><dt className="text-sm text-ink-500">People</dt><dd>{draft.bookingType === 'GROUP' ? `Group of ${draft.headcount}` : 'Just you'}</dd></div>
-          {draft.provider && <div><dt className="text-sm text-ink-500">Coach</dt><dd>{draft.provider.name}, first session {formatDateTime(addisToIso(draft.firstSession.slice(0, 10), draft.firstSession.slice(11, 16)))}</dd></div>}
+          {(draft.provider || draft.randomTrainer) && <div><dt className="text-sm text-ink-500">Coach</dt><dd>{draft.randomTrainer ? 'Any available gym trainer' : draft.provider.name}, first session {formatDateTime(addisToIso(draft.firstSession.slice(0, 10), draft.firstSession.slice(11, 16)))}</dd></div>}
           {draft.consultant && <div><dt className="text-sm text-ink-500">Nutrition</dt><dd>{draft.consultant.name}</dd></div>}
         </dl>
       </Card>
@@ -408,9 +421,9 @@ export default function BookingFlow() {
   // Changing the slot after a coach was chosen clears the coach choice (and tells the member).
   const patch = (changes) => {
     const next = { ...draft, ...changes };
-    if (draft.provider && slotKey(next) !== slotKey(draft)) {
+    if ((draft.provider || draft.randomTrainer) && slotKey(next) !== slotKey(draft)) {
       toast.info('You changed the time, so your coach choice was cleared.');
-      setDraft({ ...next, coachType: 'none', provider: null, providerPackageId: '', firstSession: '' });
+      setDraft({ ...next, coachType: 'none', provider: null, providerPackageId: '', firstSession: '', randomTrainer: false });
     } else {
       setDraft(next);
     }
@@ -437,13 +450,7 @@ export default function BookingFlow() {
     headcount: draft.bookingType === 'GROUP' ? draft.headcount : 1,
     startsAt,
     durationMinutes: Number(draft.duration),
-    ...(draft.provider && draft.providerPackageId && draft.firstSession ? {
-      provider: {
-        providerId: draft.provider.id,
-        providerPackageId: draft.providerPackageId,
-        firstSessionStartsAt: addisToIso(draft.firstSession.slice(0, 10), draft.firstSession.slice(11, 16)),
-      },
-    } : {}),
+    ...(draft.randomTrainer && draft.providerPackageId && draft.firstSession ? { provider: { mode: 'RANDOM_GYM', providerPackageId: draft.providerPackageId, firstSessionStartsAt: addisToIso(draft.firstSession.slice(0, 10), draft.firstSession.slice(11, 16)) } } : draft.provider && draft.providerPackageId && draft.firstSession ? { provider: { mode: draft.provider.gymId == null ? 'PRIVATE' : 'DIRECT', providerId: draft.provider.id, providerPackageId: draft.providerPackageId, firstSessionStartsAt: addisToIso(draft.firstSession.slice(0, 10), draft.firstSession.slice(11, 16)) } } : {}),
     ...(draft.consultant ? { consultation: { consultantId: draft.consultant.id } } : {}),
   } : null;
 

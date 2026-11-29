@@ -14,7 +14,9 @@ import PaymentResult from './pages/public/PaymentResult';
 import Login from './pages/auth/Login';
 import GymRegister from './pages/auth/GymRegister';
 import GymRegistrationStatus from './pages/auth/GymRegistrationStatus';
+import TrainerRegistrationStatus from './pages/auth/TrainerRegistrationStatus';
 import Register from './pages/auth/Register';
+import TrainerRegister from './pages/auth/TrainerRegister';
 import ForcedPasswordChange from './pages/auth/ForcedPasswordChange';
 
 import MemberDashboard from './pages/member/Dashboard';
@@ -39,6 +41,8 @@ import AdminLeaderboard from './pages/admin/Leaderboard';
 import AdminProfile from './pages/admin/Profile';
 import AdminWebsite from './pages/admin/Website';
 import SuperAdminRegistrations from './pages/admin/SuperAdminRegistrations';
+import SuperAdminPayouts from './pages/admin/SuperAdminPayouts';
+import SuperAdminTrainerApplications from './pages/admin/SuperAdminTrainerApplications';
 import SuperAdminProfile from './pages/admin/SuperAdminProfile';
 import { SUPER_ADMIN_NAV } from './config/navigation';
 
@@ -95,7 +99,9 @@ export default function App() {
         <Route path="platform-login" element={<Login platformOnly />} />
         <Route path="register" element={<Register />} />
         <Route path="gym-register" element={<GymRegister />} />
+        <Route path="trainer-register" element={<TrainerRegister />} />
         <Route element={<ProtectedRoute roles={['GYM_ADMIN_PENDING']} />}><Route path="gym-registration" element={<GymRegistrationStatus />} /></Route>
+        <Route element={<ProtectedRoute roles={['TRAINER_PENDING']} />}><Route path="trainer-registration" element={<TrainerRegistrationStatus />} /></Route>
         <Route path="change-password" element={<ForcedPasswordChange />} />
         {/* Chapa redirects here after payment (backend FRONTEND_URL must point at this app) */}
         <Route path="payment-success" element={<PaymentResult />} />
@@ -140,6 +146,8 @@ export default function App() {
         <Route element={<ProtectedRoute roles={['SUPER_ADMIN']} />}>
           <Route path="platform" element={<AppShell nav={SUPER_ADMIN_NAV} portal="Platform administration" />}>
             <Route index element={<SuperAdminRegistrations />} />
+            <Route path="payouts" element={<SuperAdminPayouts />} />
+            <Route path="trainer-applications" element={<SuperAdminTrainerApplications />} />
             <Route path="profile" element={<SuperAdminProfile />} />
             <Route path="*" element={<NotFound />} />
           </Route>

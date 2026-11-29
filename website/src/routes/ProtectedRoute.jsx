@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Spinner } from '../components/common/states';
+import { ROLE_HOME } from '../config/roles';
 
 /**
  * Frontend guard (UX only: the backend enforces real authorization).
@@ -18,6 +19,9 @@ export default function ProtectedRoute({ roles }) {
   }
   if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (mustChangePassword) return <Navigate to="/change-password" replace />;
-  if (roles && !roles.includes(role)) return <Navigate to="/unauthorized" replace />;
+  if (roles && !roles.includes(role)) {
+    if (roles.includes('TRAINER_PENDING') && role === 'TRAINER') return <Navigate to={ROLE_HOME.TRAINER} replace />;
+    return <Navigate to="/unauthorized" replace />;
+  }
   return <Outlet />;
 }

@@ -60,5 +60,7 @@ export const NUTRITION_NAV = [
 
 export const SUPER_ADMIN_NAV = [
   { to: '/platform', label: 'Gym registrations', icon: Building2, end: true },
+  { to: '/platform/trainer-applications', label: 'Trainer applications', icon: UserCog },
+  { to: '/platform/payouts', label: 'Private trainer payouts', icon: Wallet },
   { to: '/platform/profile', label: 'Profile', icon: UserRound },
 ];

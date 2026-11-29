@@ -140,6 +140,8 @@ export default function Login({ platformOnly = false }) {
                   <Link to="/gym-register" className="font-semibold text-[#1649E5] hover:underline">
                     Apply here
                   </Link>
+                  {' · Trainer? '}
+                  <Link to="/trainer-register" className="font-semibold text-[#1649E5] hover:underline">Register here</Link>
                 </p>
                 <div className="mt-5">
                   <p className="mb-2 text-xs font-semibold text-slate-800">Sign in as</p>

@@ -118,6 +118,16 @@ export function AuthProvider({ children }) {
     if (cur) persist({ ...cur, mustChangePassword: false, user: { ...cur.user, mustChangePassword: false } });
   }, [persist]);
 
+  const refreshSession = useCallback(async () => {
+    const current = sessionRef.current;
+    if (!current?.token) return null;
+    const me = await authApi.me();
+    const next = { ...current, role: me?.role || current.role, user: { ...current.user, ...(me?.name ? me : {}) } };
+    persist(next);
+    setStatus('authenticated');
+    return next;
+  }, [persist]);
+
   const value = useMemo(
     () => ({
       status,
@@ -132,8 +142,9 @@ export function AuthProvider({ children }) {
       logout,
       updateUser,
       passwordChanged,
+      refreshSession,
     }),
-    [status, session, sessionExpired, login, register, logout, updateUser, passwordChanged],
+    [status, session, sessionExpired, login, register, logout, updateUser, passwordChanged, refreshSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

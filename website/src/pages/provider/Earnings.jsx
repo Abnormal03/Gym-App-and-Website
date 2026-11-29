@@ -17,24 +17,20 @@ import { normalizeEarnings } from './earningsShape';
 
 function PayoutModal({ gyms, defaultGymId, onClose, onDone }) {
   const [gymId, setGymId] = useState(defaultGymId ?? gyms[0]?.gymId ?? '');
-  const [amount, setAmount] = useState('');
   const { run, pending, error } = useSubmit();
   const gym = gyms.find((g) => String(g.gymId) === String(gymId));
-  const max = gym ? gym.available : null;
-  const n = Number(amount);
-  const problem = !amount ? null : !Number.isFinite(n) || n <= 0 ? 'Enter an amount above zero.' : max !== null && n > max ? `You can request at most ${formatMoney(max)} from this gym.` : null;
 
   const submit = async (e) => {
     e?.preventDefault();
-    if (!amount || problem || !gymId) return;
-    const ok = await run(() => meApi.requestPayout({ gymId, amount: n }), { success: 'Payout requested. The gym admin will review it.' });
+    if (!gymId || !gym || gym.available <= 0) return;
+    const ok = await run(() => meApi.requestPayout({ gymId }), { success: 'Payout requested. The appropriate administrator will review it.' });
     if (ok) { onDone(); onClose(); }
   };
   return (
-    <Modal open onClose={onClose} title="Request a payout" size="sm" locked={pending} footer={<><Button variant="secondary" onClick={onClose} disabled={pending}>Cancel</Button><Button onClick={submit} loading={pending} disabled={!amount || Boolean(problem) || !gymId}>Send request</Button></>}>
+    <Modal open onClose={onClose} title="Request a payout" size="sm" locked={pending} footer={<><Button variant="secondary" onClick={onClose} disabled={pending}>Cancel</Button><Button onClick={submit} loading={pending} disabled={!gymId || !gym || gym.available <= 0}>Request available balance</Button></>}>
       <form onSubmit={submit} className="space-y-4">
-        {gyms.length > 1 || !defaultGymId ? <SelectField label="Gym" value={gymId} onChange={(e) => setGymId(e.target.value)} options={gyms.map((g) => ({ value: g.gymId, label: `${g.gymName} (${formatMoney(g.available)} available)` }))} hint="The request goes to this gym's admin." /> : <p className="text-ink-600">The request goes to {gym?.gymName || 'your gym'} admin.</p>}
-        <TextField label="Amount (ETB)" type="number" min="1" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} error={problem} hint={max !== null ? `Available: ${formatMoney(max)}` : undefined} required />
+        {gyms.length > 1 || !defaultGymId ? <SelectField label="Booking gym" value={gymId} onChange={(e) => setGymId(e.target.value)} options={gyms.map((g) => ({ value: g.gymId, label: `${g.gymName} (${formatMoney(g.available)} available)` }))} hint="All available ledger entries for this gym are included." /> : <p className="text-ink-600">Requesting the full available balance for {gym?.gymName || 'your gym'}.</p>}
+        <p className="text-sm text-ink-600">Available: <strong>{formatMoney(gym?.available || 0)}</strong>. The request is routed to the gym admin or platform admin based on your trainer affiliation.</p>
         {error && <p role="alert" className="text-sm text-red-600">{error.message}</p>}
       </form>
     </Modal>
@@ -74,7 +70,7 @@ export default function Earnings() {
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard label="Available" value={formatMoney(view.balance.available)} />
-            <StatCard label="Requested" value={formatMoney(view.balance.requested)} hint="Waiting for the gym admin" />
+            <StatCard label="Requested" value={formatMoney(view.balance.requested)} hint="Waiting for payout review" />
             <StatCard label="Paid" value={formatMoney(view.balance.paid)} />
           </div>
           {consultant && view.perGym.length > 0 && (
@@ -92,7 +88,7 @@ export default function Earnings() {
       <AsyncView state={payouts} skeleton={<SkeletonList rows={2} />} isEmpty={() => history.length === 0} empty={<EmptyState title="No payout requests yet" />}>
         {() => <DataTable columns={payoutCols} rows={history} caption="Payout history" />}
       </AsyncView>
-      {open && view && <PayoutModal gyms={gyms} defaultGymId={consultant ? undefined : user.gymId} onClose={() => setOpen(false)} onDone={() => { earnings.reload(); payouts.reload(); }} />}
+      {open && view && <PayoutModal gyms={gyms} defaultGymId={user.gymId ?? undefined} onClose={() => setOpen(false)} onDone={() => { earnings.reload(); payouts.reload(); }} />}
     </>
   );
 }
