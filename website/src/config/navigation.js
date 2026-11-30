@@ -22,6 +22,7 @@ export const ADMIN_NAV = [
   { to: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },
   { to: '/admin/members', label: 'Members', icon: Users },
   { to: '/admin/providers', label: 'Trainers and physios', icon: UserCog },
+  { to: '/admin/trainer-partnerships', label: 'Trainer partnerships', icon: Building2 },
   { to: '/admin/staff', label: 'Staff', icon: ClipboardList },
   { to: '/admin/payouts', label: 'Payout requests', icon: Wallet },
   { to: '/admin/leaderboard', label: 'Provider ranking', icon: Trophy },
@@ -29,7 +30,7 @@ export const ADMIN_NAV = [
 ];
 
 /** Trainer and physiotherapist share the same pages under their own URL prefix. */
-export const coachNav = (base, { sessionsLabel = 'Sessions' } = {}) => [
+export const coachNav = (base, { sessionsLabel = 'Sessions', showGymPartnerships = false } = {}) => [
   { to: base, label: 'Overview', icon: LayoutDashboard, end: true },
   { to: `${base}/sessions`, label: sessionsLabel, icon: CalendarClock },
   { to: `${base}/availability`, label: 'Availability', icon: CalendarCheck },
@@ -37,6 +38,7 @@ export const coachNav = (base, { sessionsLabel = 'Sessions' } = {}) => [
   { to: `${base}/clients`, label: 'Clients', icon: Users },
   { to: `${base}/messages`, label: 'Messages', icon: MessageSquare },
   { to: `${base}/earnings`, label: 'Earnings and payouts', icon: Wallet },
+  ...(showGymPartnerships ? [{ to: `${base}/gym-partnerships`, label: 'Gym partnerships', icon: Building2 }] : []),
   { to: `${base}/reviews`, label: 'Reviews and ranking', icon: Star },
   { to: `${base}/profile`, label: 'Profile', icon: UserRound },
   { to: `${base}/account`, label: 'Password', icon: KeyRound },
@@ -61,6 +63,7 @@ export const NUTRITION_NAV = [
 export const SUPER_ADMIN_NAV = [
   { to: '/platform', label: 'Gym registrations', icon: Building2, end: true },
   { to: '/platform/trainer-applications', label: 'Trainer applications', icon: UserCog },
-  { to: '/platform/payouts', label: 'Private trainer payouts', icon: Wallet },
+  { to: '/platform/payouts', label: 'Payout requests', icon: Wallet },
+  { to: '/platform/refunds', label: 'Refund reviews', icon: ShieldCheck },
   { to: '/platform/profile', label: 'Profile', icon: UserRound },
 ];

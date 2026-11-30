@@ -15,5 +15,6 @@ export function normalizeEarnings(data) {
     balance: { available: sum('available'), requested: sum('requested'), paid: sum('paid') },
     perGym,
     ledger: asList(data, 'ledger'),
+    payoutFeePolicy: data?.payoutFeePolicy || { saasPercent: 0 },
   };
 }

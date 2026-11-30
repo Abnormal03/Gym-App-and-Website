@@ -39,10 +39,12 @@ import AdminStaff from './pages/admin/Staff';
 import AdminPayouts from './pages/admin/Payouts';
 import AdminLeaderboard from './pages/admin/Leaderboard';
 import AdminProfile from './pages/admin/Profile';
+import TrainerPartnerships from './pages/admin/TrainerPartnerships';
 import AdminWebsite from './pages/admin/Website';
 import SuperAdminRegistrations from './pages/admin/SuperAdminRegistrations';
 import SuperAdminPayouts from './pages/admin/SuperAdminPayouts';
 import SuperAdminTrainerApplications from './pages/admin/SuperAdminTrainerApplications';
+import SuperAdminRefunds from './pages/admin/SuperAdminRefunds';
 import SuperAdminProfile from './pages/admin/SuperAdminProfile';
 import { SUPER_ADMIN_NAV } from './config/navigation';
 
@@ -55,6 +57,7 @@ import Clients from './pages/provider/Clients';
 import Earnings from './pages/provider/Earnings';
 import Reviews from './pages/provider/Reviews';
 import Account from './pages/provider/Account';
+import GymPartnerships from './pages/provider/GymPartnerships';
 
 import NutritionDashboard from './pages/nutrition/Dashboard';
 import Plan from './pages/nutrition/Plan';
@@ -65,7 +68,7 @@ import StaffCheckin from './pages/staff/Checkin';
 function coachRoutes(base, role, label) {
   return (
     <Route key={base} element={<ProtectedRoute roles={[role]} />}>
-      <Route path={base} element={<AppShell nav={coachNav(`/${base}`, { sessionsLabel: role === 'TRAINER' ? 'Training sessions' : 'Treatment sessions' })} portal={label} />}>
+      <Route path={base} element={<AppShell nav={coachNav(`/${base}`, { sessionsLabel: role === 'TRAINER' ? 'Training sessions' : 'Treatment sessions', showGymPartnerships: role === 'TRAINER' })} portal={label} />}>
         <Route index element={<ProviderDashboard base={`/${base}`} />} />
         <Route path="sessions" element={<ProviderSessions base={`/${base}`} />} />
         <Route path="availability" element={<Availability />} />
@@ -73,6 +76,7 @@ function coachRoutes(base, role, label) {
         <Route path="clients" element={<Clients base={`/${base}`} />} />
         <Route path="messages" element={<Messages subtitle="Chat with your clients." />} />
         <Route path="earnings" element={<Earnings />} />
+        {role === 'TRAINER' && <Route path="gym-partnerships" element={<GymPartnerships />} />}
         <Route path="reviews" element={<Reviews />} />
         <Route path="profile" element={<ProviderProfile />} />
         <Route path="account" element={<Account />} />
@@ -134,6 +138,7 @@ export default function App() {
             <Route path="bookings" element={<AdminBookings />} />
             <Route path="members" element={<AdminMembers />} />
             <Route path="providers" element={<AdminProviders />} />
+            <Route path="trainer-partnerships" element={<TrainerPartnerships />} />
             <Route path="staff" element={<AdminStaff />} />
             <Route path="payouts" element={<AdminPayouts />} />
             <Route path="leaderboard" element={<AdminLeaderboard />} />
@@ -147,6 +152,7 @@ export default function App() {
           <Route path="platform" element={<AppShell nav={SUPER_ADMIN_NAV} portal="Platform administration" />}>
             <Route index element={<SuperAdminRegistrations />} />
             <Route path="payouts" element={<SuperAdminPayouts />} />
+            <Route path="refunds" element={<SuperAdminRefunds />} />
             <Route path="trainer-applications" element={<SuperAdminTrainerApplications />} />
             <Route path="profile" element={<SuperAdminProfile />} />
             <Route path="*" element={<NotFound />} />

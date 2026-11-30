@@ -26,8 +26,11 @@ if (Array.isArray(result)) {
 return result?.gyms || [];
 
 },
-confirmRefund: (orderId, refundReference) =>
-  api.post(`/api/admin/orders/${orderId}/refund-confirmed`, refundReference ? { refundReference } : {}),
+trainerPartnerships: async (gymId, status) => (await api.get(`/api/admin/gyms/${gymId}/trainer-partnerships`, clean({ status }))).partnerships || [],
+setIndependentTrainerFee: (gymId, independentTrainerSessionFee) => api.patch(`/api/admin/gyms/${gymId}/trainer-fee`, { independentTrainerSessionFee }),
+decideTrainerPartnership: (id, approved) => api.post(`/api/admin/trainer-partnerships/${id}/${approved ? 'approve' : 'reject'}`),
+proposeTrainerPartnershipFee: (id, proposedSessionFee) => api.post(`/api/admin/trainer-partnerships/${id}/fee-proposal`, { proposedSessionFee }),
+acceptTrainerPartnershipFee: (id) => api.post(`/api/admin/trainer-partnerships/${id}/accept-fee`),
 // Load members, optionally filtered by the selected gym ID.
 users: async (gymId) => {
 const params = gymId ? { gymId } : undefined;
@@ -61,6 +64,8 @@ api.post(`/api/admin/staff/${id}/reset-password`),
 // Payout requests
 payouts: (status) =>
 api.get('/api/admin/payouts', clean({ status })),
+gymLedger: (gymId) => api.get('/api/admin/gym-ledger', { gymId }),
+requestGymPayout: (gymId) => api.post('/api/admin/payouts/request', { gymId }),
 
 markPaid: (id, body) =>
 api.post(`/api/admin/payouts/${id}/mark-paid`, body),

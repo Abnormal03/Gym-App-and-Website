@@ -5,6 +5,10 @@ export const providersApi = {
   // Member token required
   search: async (params) => (await api.get('/api/providers/search', clean(params))).providers || [],
   trainerOffers: async (gymId) => (await api.get(`/api/gyms/${gymId}/trainer-offers`)).offers || [],
+  myGymPartnerships: async () => (await api.get('/api/me/trainer-gym-partnerships')).partnerships || [],
+  requestGymAccess: (gymId) => api.post(`/api/me/trainer-gym-partnerships/${gymId}`),
+  proposePartnershipFee: (id, proposedSessionFee) => api.post(`/api/me/trainer-gym-partnerships/${id}/fee-proposal`, { proposedSessionFee }),
+  acceptPartnershipFee: (id) => api.post(`/api/me/trainer-gym-partnerships/${id}/accept-fee`),
   reviews: async (id, params) => (await api.get(`/api/providers/${id}/reviews`, clean(params))).data,
   // Provider or admin token. `gymId` is required for admins.
   leaderboard: async (params) => (await api.get('/api/leaderboard/providers', clean(params))).data,
