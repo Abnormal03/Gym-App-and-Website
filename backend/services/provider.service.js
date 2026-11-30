@@ -167,7 +167,7 @@ async function searchProvidersService({
       where.OR = [
         { gymId: id },
         ...(includeIndependent === true && normalizedType === 'TRAINER'
-          ? [{ gymId: null, type: 'TRAINER' }]
+          ? [{ gymId: null, type: 'TRAINER', gymPartnerships: { some: { gymId: id, status: 'ACTIVE' } } }]
           : []),
       ];
     } else {
@@ -178,7 +178,7 @@ async function searchProvidersService({
           gymId: null,
         },
         ...(includeIndependent === true && normalizedType === 'TRAINER'
-          ? [{ type: 'TRAINER', gymId: null }]
+          ? [{ type: 'TRAINER', gymId: null, gymPartnerships: { some: { gymId: id, status: 'ACTIVE' } } }]
           : []),
       ];
     }

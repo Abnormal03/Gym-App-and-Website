@@ -11,6 +11,7 @@ const {
 } = require("./bookingHelpers.service");
 
 const { getNumberSetting } = require("./platformSetting.service");
+const { sessionEarnings } = require("../utils/money");
 
 const {
   addMinutes,
@@ -547,10 +548,10 @@ const validateProvider = async (tx, input) => {
         in: ["TRAINER", "PHYSIOTHERAPIST"],
       },
       OR: input.provider.mode === 'PRIVATE'
-        ? [{ gymId: null, type: 'TRAINER' }]
+        ? [{ gymId: null, type: 'TRAINER', gymPartnerships: { some: { gymId: input.gymId, status: 'ACTIVE' } } }]
         : input.provider.mode === 'RANDOM_GYM'
           ? [{ gymId: input.gymId, type: 'TRAINER' }]
-          : [{ gymId: input.gymId }, { gymId: null, type: 'TRAINER' }],
+          : [{ gymId: input.gymId }, { gymId: null, type: 'TRAINER', gymPartnerships: { some: { gymId: input.gymId, status: 'ACTIVE' } } }],
     },
   });
 
@@ -568,6 +569,13 @@ const validateProvider = async (tx, input) => {
 
   if (!providerPackage) {
     throw new Error("PROVIDER_UNAVAILABLE");
+  }
+  let hostGymFee = null;
+  if (provider.gymId == null) {
+    const partnership = await tx.trainerGymPartnership.findFirst({ where: { providerId: provider.id, gymId: input.gymId, status: 'ACTIVE' } });
+    const minimumProviderSessionShare = Math.min(...sessionEarnings(providerPackage.price, providerPackage.sessionCount, provider.sharePercent));
+    if (!partnership || Number(partnership.agreedSessionFee) > minimumProviderSessionShare) throw new Error('PROVIDER_UNAVAILABLE');
+    hostGymFee = partnership.agreedSessionFee;
   }
 
   const sessionMinutes = await getNumberSetting("SESSION_MINUTES");
@@ -633,6 +641,7 @@ const validateProvider = async (tx, input) => {
   return {
     provider,
     providerPackage,
+    hostGymFee,
     mode: input.provider.mode,
     sessionStart,
     sessionEnd,
@@ -974,7 +983,7 @@ const createCheckout = async (request) => {
             throw new Error("Provider package data is missing");
           }
 
-          const { providerPackage, sessionStart, sessionEnd } = providerData;
+          const { providerPackage, sessionStart, sessionEnd, hostGymFee } = providerData;
 
           const purchase = await tx.providerPackagePurchase.create({
             data: {
@@ -1002,6 +1011,7 @@ const createCheckout = async (request) => {
               userId: input.userId,
               startsAt: sessionStart,
               endsAt: sessionEnd,
+              hostGymFee,
               status: "HELD",
             },
           });

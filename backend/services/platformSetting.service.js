@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   CONSULTATION_CHAT_DAYS: "30",
   ORDER_EXPIRY_MINUTES: "30",
   ALLOW_WALKIN_WITH_PACKAGE: "true",
+  SAAS_PAYOUT_FEE_PERCENT: "0",
 };
 
 const CACHE_TTL_MS = 60_000;
@@ -56,10 +57,18 @@ const clearSettingsCache = () => {
   cache.clear();
 };
 
+const setSetting = async (key, value) => {
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key)) throw new Error(`Unknown platform setting: ${key}`);
+  const row = await prisma.platformSetting.upsert({ where: { key }, create: { key, value: String(value) }, update: { value: String(value) } });
+  cache.delete(key);
+  return row.value;
+};
+
 module.exports = {
   DEFAULT_SETTINGS,
   getSetting,
   getNumberSetting,
   getBoolSetting,
   clearSettingsCache,
+  setSetting,
 };

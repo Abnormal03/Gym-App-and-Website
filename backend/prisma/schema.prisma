@@ -58,6 +58,7 @@ model GymAdmin {
   gyms            Gym[]
   payoutDecisions PayoutRequest[]
   refunds         Payment[]       @relation("PaymentRefundedBy")
+  trainerPartnershipDecisions TrainerGymPartnership[]
 }
 
 
@@ -71,6 +72,7 @@ model SuperAdmin {
   updatedAt DateTime           @updatedAt
   decisions GymApprovalAudit[]
   payoutDecisions PayoutRequest[] @relation("PayoutSuperAdminDecision")
+  refundDecisions Payment[] @relation("PaymentRefundedBySuperAdmin")
   providerDecisions ProviderApprovalAudit[]
   reviewedProviders Provider[] @relation("ProviderReviewedBy")
 }
@@ -108,6 +110,7 @@ model Gym {
   openingTime    String
   closingTime    String
   capacity       Int
+  independentTrainerSessionFee Decimal @default(0) @db.Decimal(12, 2)
   photos         String[]
   amenities      String[]
   websitePublished Boolean @default(false)
@@ -116,6 +119,7 @@ model Gym {
   bookings       Booking[]
   checkIns       CheckIn[]
   earnings       Earning[]
+  gymLedgerEntries GymLedgerEntry[]
   admin          GymAdmin        @relation(fields: [adminId], references: [id])
   staff          GymStaff[]
   memberPackages MemberPackage[]
@@ -123,6 +127,7 @@ model Gym {
   packages       Package[]
   payoutRequests PayoutRequest[]
   providers      Provider[]
+  trainerPartnerships TrainerGymPartnership[]
 
   @@index([name])
   @@index([address])
@@ -191,11 +196,13 @@ model Payment {
   updatedAt        DateTime?     @updatedAt
   refundedAt       DateTime?
   refundedByAdminId Int?
+  refundedBySuperAdminId Int?
   refundReference  String?
 
   booking          Booking       @relation(fields: [bookingId], references: [id])
   user             User          @relation(fields: [userId], references: [id])
   refundedByAdmin  GymAdmin?     @relation("PaymentRefundedBy", fields: [refundedByAdminId], references: [id])
+  refundedBySuperAdmin SuperAdmin? @relation("PaymentRefundedBySuperAdmin", fields: [refundedBySuperAdminId], references: [id])
 }
 
 model Provider {
@@ -241,6 +248,7 @@ model Provider {
   reviews            Review[]
   sessions           TrainingSession[]
   badges             UserBadge[]
+  gymPartnerships    TrainerGymPartnership[]
 
   @@index([gymId, type, isActive])
 }
@@ -257,6 +265,27 @@ model ProviderApprovalAudit {
 
   @@index([providerId, createdAt])
   @@index([superAdminId, createdAt])
+}
+
+model TrainerGymPartnership {
+  id Int @id @default(autoincrement())
+  providerId Int
+  gymId Int
+  status TrainerGymPartnershipStatus @default(PENDING)
+  agreedSessionFee Decimal @db.Decimal(12, 2)
+  proposedSessionFee Decimal? @db.Decimal(12, 2)
+  proposedByProvider Boolean?
+  requestedAt DateTime @default(now())
+  decidedAt DateTime?
+  decidedByAdminId Int?
+  updatedAt DateTime @updatedAt
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  gym Gym @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  decidedBy GymAdmin? @relation(fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+
+  @@unique([providerId, gymId])
+  @@index([gymId, status, requestedAt])
+  @@index([providerId, status])
 }
 
 model ProviderAvailability {
@@ -327,6 +356,7 @@ model OrderItem {
   providerPackageId Int?
   consultation      ConsultationAccess?
   earnings          Earning[]
+  gymLedgerEntries   GymLedgerEntry[]
   order             Order                    @relation(fields: [orderId], references: [id])
   provider          Provider?                @relation(fields: [providerId], references: [id])
   providerPackage   ProviderPackage?         @relation(fields: [providerPackageId], references: [id])
@@ -385,12 +415,14 @@ model TrainingSession {
   startsAt     DateTime
   endsAt       DateTime
   status       SessionStatus           @default(HELD)
+  hostGymFee   Decimal?                @db.Decimal(12, 2)
   completedAt  DateTime?
   cancelledAt  DateTime?
   createdAt    DateTime                @default(now())
   cancelReason String?
   reminderNotificationSentAt DateTime?
   earnings     Earning?
+  gymLedgerEntry GymLedgerEntry?
   review       Review?
   booking      Booking                 @relation(fields: [bookingId], references: [id])
   provider     Provider                @relation(fields: [providerId], references: [id])
@@ -536,11 +568,32 @@ model Earning {
   @@index([providerId, gymId, status])
 }
 
+model GymLedgerEntry {
+  id Int @id @default(autoincrement())
+  gymId Int
+  orderItemId Int
+  sessionId Int? @unique
+  payoutRequestId Int?
+  amount Decimal @db.Decimal(12, 2)
+  status EarningStatus @default(AVAILABLE)
+  createdAt DateTime @default(now())
+  gym Gym @relation(fields: [gymId], references: [id])
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  payoutRequest PayoutRequest? @relation(fields: [payoutRequestId], references: [id])
+  session TrainingSession? @relation(fields: [sessionId], references: [id])
+
+  @@index([gymId, status])
+}
+
 model PayoutRequest {
   id               Int           @id @default(autoincrement())
-  providerId       Int
+  providerId       Int?
+  payeeType         PayoutPayeeType @default(PROVIDER)
   gymId            Int
   amount           Decimal       @db.Decimal(12, 2)
+  saasFeeAmount    Decimal       @default(0) @db.Decimal(12, 2)
+  chapaFeeAmount  Decimal?      @db.Decimal(12, 2)
+  netAmount        Decimal       @default(0) @db.Decimal(12, 2)
   status           PayoutStatus  @default(PENDING)
   paidMethod       PayoutMethod?
   paidReference    String?
@@ -551,10 +604,11 @@ model PayoutRequest {
   payoutRoute      PayoutRoute @default(GYM_ADMIN)
   decidedBySuperAdminId Int?
   earnings         Earning[]
+  gymLedgerEntries GymLedgerEntry[]
   decidedBy        GymAdmin?     @relation(fields: [decidedByAdminId], references: [id])
   decidedBySuperAdmin SuperAdmin? @relation("PayoutSuperAdminDecision", fields: [decidedBySuperAdminId], references: [id])
   gym              Gym           @relation(fields: [gymId], references: [id])
-  provider         Provider      @relation(fields: [providerId], references: [id])
+  provider         Provider?     @relation(fields: [providerId], references: [id])
 
   @@index([gymId, status])
   @@index([payoutRoute, status])
@@ -653,6 +707,18 @@ enum PayoutStatus {
 enum PayoutRoute {
   GYM_ADMIN
   SUPER_ADMIN
+}
+
+enum PayoutPayeeType {
+  PROVIDER
+  GYM
+}
+
+enum TrainerGymPartnershipStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  REVOKED
 }
 
 enum PayoutMethod {

@@ -5,6 +5,7 @@ const availability = require('../controllers/providerAvailability.controller');
 const packages = require('../controllers/providerPackage.controller');
 const clients = require('../controllers/providerClient.controller');
 const consultationPlan = require('../controllers/consultationPlan.controller');
+const partnership = require('../controllers/trainerGymPartnership.controller');
 
 const router = express.Router();
 const providerRoles = ['TRAINER', 'PHYSIOTHERAPIST', 'NUTRITION_CONSULTANT'];
@@ -12,6 +13,10 @@ const bookableProviderRoles = ['TRAINER', 'PHYSIOTHERAPIST'];
 const consultantRoles = ['NUTRITION_CONSULTANT'];
 
 router.get('/me/provider', ...requireRole(...providerRoles), profile.get);
+router.get('/me/trainer-gym-partnerships', ...requireRole('TRAINER'), partnership.mine);
+router.post('/me/trainer-gym-partnerships/:gymId', ...requireRole('TRAINER'), partnership.request);
+router.post('/me/trainer-gym-partnerships/:id/fee-proposal', ...requireRole('TRAINER'), partnership.proposeFee);
+router.post('/me/trainer-gym-partnerships/:id/accept-fee', ...requireRole('TRAINER'), partnership.acceptFee);
 router.get('/me/registration', ...requireRole('TRAINER_PENDING', 'TRAINER'), profile.registrationStatus);
 router.put('/me/provider', ...requireRole(...providerRoles), profile.update);
 

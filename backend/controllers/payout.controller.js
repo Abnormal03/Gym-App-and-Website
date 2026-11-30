@@ -30,3 +30,6 @@ exports.rejectPayout = asyncHandler(async (req, res) => {
     const result = await payoutService.rejectPayout(req.auth, req.params.id, req.body);
     return ok(res, result);
 });
+
+exports.requestGymPayout = asyncHandler(async (req, res) => created(res, await payoutService.requestGymPayout(req.auth, req.body.gymId)));
+exports.getGymLedger = asyncHandler(async (req, res) => ok(res, await payoutService.getGymLedger(req.auth, req.query.gymId)));

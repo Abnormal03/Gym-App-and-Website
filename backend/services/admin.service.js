@@ -248,6 +248,7 @@ const getAdminGyms = async (adminId) => {
       openingTime: true,
       closingTime: true,
       capacity: true,
+      independentTrainerSessionFee: true,
       photos: true,
       amenities: true,
       isActive: true,

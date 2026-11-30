@@ -50,10 +50,7 @@ router.patch("/profile", protect, adminOnly, validateAdminProfileUpdate, updateA
 const staff = require('../controllers/adminStaff.controller');
 const prov = require('../controllers/adminProvider.controller');
 const pkg = require('../controllers/adminGymPackage.controller');
-const { confirmManualRefund } = require('../controllers/adminRefund.controller');
-
-// Called only after the administrator has completed the refund manually.
-router.post('/orders/:orderId/refund-confirmed', protect, adminOnly, confirmManualRefund);
+const trainerPartnership = require('../controllers/trainerGymPartnership.controller');
 
 router.post('/staff', protect, adminOnly, staff.create);
 router.get('/staff', protect, adminOnly, staff.list);              // ?gymId=&isActive=&page=&limit=
@@ -73,6 +70,12 @@ router.get('/gym-packages/:id', protect, adminOnly, pkg.get);
 router.patch('/gym-packages/:id', protect, adminOnly, pkg.update);
 router.delete('/gym-packages/:id', protect, adminOnly, pkg.deactivate);   // soft delete
 router.get("/trainers/pending", protect, adminOnly, getPendingTrainers);
+router.get('/gyms/:gymId/trainer-partnerships', protect, adminOnly, trainerPartnership.list);
+router.patch('/gyms/:gymId/trainer-fee', protect, adminOnly, trainerPartnership.updateFee);
+router.post('/trainer-partnerships/:id/approve', protect, adminOnly, trainerPartnership.approve);
+router.post('/trainer-partnerships/:id/reject', protect, adminOnly, trainerPartnership.reject);
+router.post('/trainer-partnerships/:id/fee-proposal', protect, adminOnly, trainerPartnership.proposeFee);
+router.post('/trainer-partnerships/:id/accept-fee', protect, adminOnly, trainerPartnership.acceptFee);
 
 router.get("/trainers/:id", protect, adminOnly, getTrainerForVerification);
 

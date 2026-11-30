@@ -3,6 +3,20 @@ const prisma = prismaModule.prisma || prismaModule;
 const { AppError } = require('../utils/errors');
 const { toId, adminGymIds, assertAdminOwnsGym } = require('../utils/scope');
 const { toMoney } = require('../utils/money');
+const { getNumberSetting, setSetting } = require('./platformSetting.service');
+
+const calculateSaasFee = async (gross) => {
+    const percent = await getNumberSetting('SAAS_PAYOUT_FEE_PERCENT');
+    if (percent < 0 || percent > 100) throw new AppError('VALIDATION', 'Invalid SaaS payout fee percentage');
+    return toMoney(Number(gross) * percent / 100);
+};
+const getPayoutFeePolicy = async () => ({ saasPercent: await getNumberSetting('SAAS_PAYOUT_FEE_PERCENT') });
+const updatePayoutFeePolicy = async (saasPercent) => {
+    const value = Number(saasPercent);
+    if (!Number.isFinite(value) || value < 0 || value > 100) throw new AppError('VALIDATION', 'SaaS payout fee percentage must be between 0 and 100');
+    await setSetting('SAAS_PAYOUT_FEE_PERCENT', value);
+    return { saasPercent: value };
+};
 
 /** E-45: Provider earnings summary per gym + ledger */
 const getMyEarnings = async (auth) => {
@@ -50,7 +64,7 @@ const getMyEarnings = async (auth) => {
         createdAt: e.createdAt,
     }));
 
-    return { balances, ledger };
+    return { balances, ledger, payoutFeePolicy: await getPayoutFeePolicy() };
 };
 
 /** E-46: Provider requests payout of ALL available earnings for a gym */
@@ -83,6 +97,8 @@ const requestPayout = async (auth, gymIdParam) => {
 
         const sum = available.reduce((acc, e) => acc + Number(e.amount), 0);
         const totalAmount = toMoney(sum);
+        const saasFeeAmount = await calculateSaasFee(totalAmount);
+        const netAmount = toMoney(totalAmount - saasFeeAmount);
 
         if (totalAmount <= 0) {
             throw new AppError('BALANCE_TOO_LOW', 'No available earnings for payout at this gym');
@@ -93,8 +109,10 @@ const requestPayout = async (auth, gymIdParam) => {
                 providerId,
                 gymId,
                 amount: totalAmount,
+                saasFeeAmount,
+                netAmount,
                 status: 'PENDING',
-                payoutRoute: provider.type === 'TRAINER' && provider.gymId == null ? 'SUPER_ADMIN' : 'GYM_ADMIN',
+                payoutRoute: 'SUPER_ADMIN',
             },
         });
 
@@ -285,35 +303,70 @@ const getSuperAdminPayouts = async ({ status }) => {
     });
 };
 
-const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, reference, note } = {}) => {
+const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, reference, note, chapaFeeAmount } = {}) => {
     const payoutRequestId = toId(payoutIdParam, 'payoutRequestId');
     const validMethods = ['CASH', 'BANK_TRANSFER', 'OTHER'];
     return prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw`
-            SELECT "id", "status", "payoutRoute" FROM "PayoutRequest"
+            SELECT "id", "status", "payoutRoute", "amount", "saasFeeAmount" FROM "PayoutRequest"
             WHERE "id" = ${payoutRequestId} FOR UPDATE
         `;
         const locked = rows[0];
         if (!locked) throw new AppError('NOT_FOUND', 'Payout request not found');
-        if (locked.payoutRoute !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'This payout belongs to a gym admin');
+        if (locked.payoutRoute !== 'SUPER_ADMIN') throw new AppError('FORBIDDEN', 'Payout must be reviewed by the platform');
         if (locked.status !== 'PENDING') throw new AppError('VALIDATION', 'Only pending payout requests can be decided');
+        const actualChapaFee = Math.max(0, Number(chapaFeeAmount) || 0);
+        if (decision === 'PAID' && actualChapaFee > Number(locked.amount) - Number(locked.saasFeeAmount)) throw new AppError('VALIDATION', 'Chapa fee cannot exceed the amount remaining after SaaS fee');
         const updated = await tx.payoutRequest.update({
             where: { id: payoutRequestId },
             data: decision === 'PAID'
-                ? { status: 'PAID', paidMethod: validMethods.includes(method) ? method : 'OTHER', paidReference: reference || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId }
+                ? { status: 'PAID', chapaFeeAmount: actualChapaFee, netAmount: toMoney(Number(locked.amount) - Number(locked.saasFeeAmount) - actualChapaFee), paidMethod: validMethods.includes(method) ? method : 'OTHER', paidReference: reference || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId }
                 : { status: 'REJECTED', note: note || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId },
         });
         await tx.earning.updateMany({
             where: { payoutRequestId },
             data: decision === 'PAID' ? { status: 'PAID' } : { status: 'AVAILABLE', payoutRequestId: null },
         });
+        await tx.gymLedgerEntry.updateMany({ where: { payoutRequestId }, data: decision === 'PAID' ? { status: 'PAID' } : { status: 'AVAILABLE', payoutRequestId: null } });
         return updated;
     });
+};
+
+const requestGymPayout = async (auth, gymIdParam) => {
+    const gymId = toId(gymIdParam, 'gymId');
+    await assertAdminOwnsGym(auth.adminId, gymId);
+    return prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT "id" FROM "Gym" WHERE "id" = ${gymId} FOR UPDATE`;
+        const available = await tx.gymLedgerEntry.findMany({ where: { gymId, status: 'AVAILABLE' } });
+        const amount = toMoney(available.reduce((sum, row) => sum + Number(row.amount), 0));
+        if (amount <= 0) throw new AppError('BALANCE_TOO_LOW', 'No available gym ledger balance');
+        const saasFeeAmount = await calculateSaasFee(amount);
+        const netAmount = toMoney(amount - saasFeeAmount);
+        const request = await tx.payoutRequest.create({ data: { providerId: null, payeeType: 'GYM', gymId, amount, saasFeeAmount, netAmount, status: 'PENDING', payoutRoute: 'SUPER_ADMIN' } });
+        await tx.gymLedgerEntry.updateMany({ where: { id: { in: available.map(row => row.id) } }, data: { status: 'REQUESTED', payoutRequestId: request.id } });
+        return request;
+    });
+};
+
+const getGymLedger = async (auth, gymIdParam) => {
+    const gymId = toId(gymIdParam, 'gymId');
+    await assertAdminOwnsGym(auth.adminId, gymId);
+    const entries = await prisma.gymLedgerEntry.findMany({ where: { gymId }, include: { session: { select: { id: true, startsAt: true } }, payoutRequest: { select: { id: true, status: true } } }, orderBy: { createdAt: 'desc' } });
+    const summary = { available: 0, requested: 0, paid: 0 };
+    for (const row of entries) {
+        const key = row.status === 'AVAILABLE' ? 'available' : row.status === 'REQUESTED' ? 'requested' : row.status === 'PAID' ? 'paid' : null;
+        if (key) summary[key] = toMoney(summary[key] + Number(row.amount));
+    }
+    return { gymId, summary, entries: entries.map(row => ({ ...row, amount: Number(row.amount) })), payoutFeePolicy: await getPayoutFeePolicy() };
 };
 
 module.exports = {
     getMyEarnings,
     requestPayout,
+    requestGymPayout,
+    getGymLedger,
+    getPayoutFeePolicy,
+    updatePayoutFeePolicy,
     getMyPayouts,
     getAdminPayouts,
     markPayoutPaid,

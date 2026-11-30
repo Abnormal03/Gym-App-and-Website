@@ -1,5 +1,5 @@
 /**
- * Earnings ledger: the platform only RECORDS what a provider has earned; the gym admin pays outside the app.
+ * Earnings ledgers record provider and gym shares; the super admin pays out of platform-collected funds outside the app.
  * Both functions take `tx` (a Prisma transaction client) so they join the caller's transaction.
  */
 const { AppError } = require('../utils/errors');
@@ -39,27 +39,38 @@ async function creditSessionEarning(tx, sessionId) {
     const alreadyCredited = await tx.earning.count({
         where: { orderItemId: purchase.orderItemId, sessionId: { not: null } },
     });
-    const amounts = sessionEarnings(purchase.pricePaid, purchase.sessionsTotal, session.provider.sharePercent);
-    if (alreadyCredited >= amounts.length) {
-        throw new AppError('VALIDATION', 'All sessions of this package were already credited');
+    const grossAmounts = sessionEarnings(purchase.pricePaid, purchase.sessionsTotal, session.provider.sharePercent);
+    const totalAmounts = sessionEarnings(purchase.pricePaid, purchase.sessionsTotal, 100);
+    if (alreadyCredited >= grossAmounts.length) throw new AppError('VALIDATION', 'All sessions of this package were already credited');
+    const providerGross = grossAmounts[alreadyCredited];
+    let hostFee = 0;
+    if (session.provider.gymId == null) {
+        if (session.hostGymFee == null) {
+            const partnership = await tx.trainerGymPartnership.findFirst({ where: { providerId: session.provider.id, gymId: earningGymId, status: 'ACTIVE' } });
+            if (!partnership) throw new AppError('VALIDATION', 'Independent trainer has no active partnership with this gym');
+            hostFee = Number(partnership.agreedSessionFee);
+        } else hostFee = Number(session.hostGymFee);
+        if (hostFee > Number(providerGross)) throw new AppError('VALIDATION', 'Agreed gym access fee exceeds this session share');
     }
-
-    return tx.earning.create({
+    const providerAmount = Math.max(0, Number(providerGross) - hostFee);
+    const gymAmount = Math.max(0, Number(totalAmounts[alreadyCredited]) - Number(providerGross) + hostFee);
+    const earning = await tx.earning.create({
         data: {
             providerId: session.provider.id,
             gymId: earningGymId,
             orderItemId: purchase.orderItemId,
             sessionId,
-            amount: amounts[alreadyCredited],
+            amount: providerAmount,
             status: 'AVAILABLE',
         },
     });
+    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: earningGymId, orderItemId: purchase.orderItemId, sessionId, amount: gymAmount, status: 'AVAILABLE' } });
+    return earning;
 }
 
 /**
  * Credit a nutrition consultant for ONE paid consultation (called when the consultant is assigned, at payment).
- * Amount = item amount x consultant.sharePercent. The gym that gets the payout request is the gym of the ORDER,
- * because consultants belong to no gym. Safe to call twice.
+ * Consultant share is credited to the provider and the remainder to the order gym. Safe to call twice.
  */
 async function creditConsultationEarning(tx, orderItemId, providerId) {
     const existing = await tx.earning.findFirst({ where: { orderItemId, sessionId: null } });
@@ -85,16 +96,20 @@ async function creditConsultationEarning(tx, orderItemId, providerId) {
     if (!provider) throw new AppError('NOT_FOUND', 'Consultant not found');
     if (provider.type !== 'NUTRITION_CONSULTANT') throw new AppError('VALIDATION', 'Provider is not a consultant');
 
-    return tx.earning.create({
+    const providerAmount = percentOf(item.amount, provider.sharePercent);
+    const earning = await tx.earning.create({
         data: {
             providerId: provider.id,
             gymId: item.order.gymId,
             orderItemId,
             sessionId: null,
-            amount: percentOf(item.amount, provider.sharePercent),
+            amount: providerAmount,
             status: 'AVAILABLE',
         },
     });
+    const gymAmount = Math.max(0, Number(item.amount) - providerAmount);
+    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: item.order.gymId, orderItemId: item.id, amount: gymAmount, status: 'AVAILABLE' } });
+    return earning;
 }
 
 module.exports = { creditSessionEarning, creditConsultationEarning };
