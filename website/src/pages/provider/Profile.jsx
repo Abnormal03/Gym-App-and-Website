@@ -16,7 +16,7 @@ function Form({ profile, onSaved }) {
   const p = profile?.provider || profile || {};
   const [v, setV] = useState({
     bio: p.bio || '', specializations: (p.specializations || []).join(', '), experienceYears: p.experienceYears ?? '',
-    certifications: (p.certifications || []).join(', '), photoUrl: p.photoUrl || user.photoUrl || '',
+    certifications: (p.certifications || []).join(', '), photoUrl: p.photoUrl || user.photoUrl || '', introVideoUrl: p.introVideoUrl || '',
   });
   const [errors, setErrors] = useState({});
   const { run, pending, fieldErrors } = useSubmit();
@@ -29,12 +29,14 @@ function Form({ profile, onSaved }) {
       experienceYears: () => (v.experienceYears === '' ? null : numberInRange(v.experienceYears, { min: 0, max: 60, integer: true, label: 'Experience' })),
       photoUrl: () => (v.photoUrl && !isUrl(v.photoUrl) ? 'Enter a full http(s) link.' : null),
       bio: () => (v.bio.length > 1000 ? 'Keep the bio under 1000 characters.' : null),
+      introVideoUrl: () => (v.introVideoUrl.trim() && !/^https:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=[\w-]{11}|shorts\/[\w-]{11})|youtu\.be\/[\w-]{11})(?:[?&][^\s]*)?$/.test(v.introVideoUrl.trim()) ? 'Enter a YouTube watch, youtu.be, or Shorts video link.' : null),
     });
     setErrors(found);
     if (Object.keys(found).length) return;
     const body = {
       bio: v.bio.trim(), specializations: splitCsv(v.specializations), certifications: splitCsv(v.certifications),
       ...(v.experienceYears !== '' ? { experienceYears: Number(v.experienceYears) } : {}), ...(v.photoUrl.trim() ? { photoUrl: v.photoUrl.trim() } : {}),
+      introVideoUrl: v.introVideoUrl.trim() || null,
     };
     const ok = await run(() => meApi.updateProfile(body), { success: 'Profile saved' });
     if (ok) { if (body.photoUrl) updateUser({ photoUrl: body.photoUrl }); onSaved(); }
@@ -47,6 +49,7 @@ function Form({ profile, onSaved }) {
       <TextField label="Specializations" value={v.specializations} onChange={set('specializations')} hint="Comma separated, e.g. Strength, Mobility." />
       <TextField label="Certifications" value={v.certifications} onChange={set('certifications')} hint="Comma separated." />
       <TextField label="Years of experience" type="number" min="0" value={v.experienceYears} onChange={set('experienceYears')} error={err('experienceYears')} />
+      <TextField label="Intro video (YouTube link)" value={v.introVideoUrl} onChange={set('introVideoUrl')} error={err('introVideoUrl')} hint="One video shown on your member-visible profile. Leave blank to remove it." />
       <ImageUploader label="Profile photo" name={v.name} value={v.photoUrl} onChange={(url) => setV((x) => ({ ...x, photoUrl: url }))} />
       <Button type="submit" loading={pending}>Save profile</Button>
     </form>

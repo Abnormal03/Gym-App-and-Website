@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Lock, MessageSquare, Send } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Lock, MessageSquare, Send, Video } from 'lucide-react';
 import { chatApi } from '../../api/chat.api';
 import { asList } from '../../api/client';
 import { useAsync } from '../../hooks/useAsync';
@@ -8,6 +8,7 @@ import { formatDate, formatTime } from '../../utils/format';
 import { Avatar } from './Layout';
 import Button from './Button';
 import { EmptyState, ErrorState, Spinner } from './states';
+import { youtubeEmbed } from '../../utils/youtube';
 
 const POLL_MS = 10000; // spec: poll every 10 s (Socket.io live updates are not wired up, see README)
 const PAGE = 30;
@@ -25,6 +26,9 @@ function MessageList({ threadId, role, userId, writable, onSent }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [videoMode, setVideoMode] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [reporting, setReporting] = useState(null);
   const bottomRef = useRef(null);
   const stickToBottom = useRef(true);
 
@@ -109,6 +113,27 @@ function MessageList({ threadId, role, userId, writable, onSent }) {
     }
   };
 
+  const sendVideo = async (e) => {
+    e.preventDefault();
+    const url = videoUrl.trim();
+    if (!youtubeEmbed(url) || sending) { setSendError('Enter a valid YouTube video URL.'); return; }
+    setSending(true); setSendError('');
+    try { await chatApi.sendVideo(threadId, url, text.trim()); setVideoUrl(''); setText(''); setVideoMode(false); await loadLatest(false); onSent?.(); }
+    catch (err) { setSendError(err.message || 'Video could not be sent.'); }
+    finally { setSending(false); }
+  };
+
+  const reportVideo = async (messageId) => {
+    const reason = window.prompt('Why are you reporting this video? (SPAM, INAPPROPRIATE, MISLEADING, COPYRIGHT, OTHER)', 'OTHER');
+    if (!reason) return;
+    const normalized = reason.toUpperCase().trim();
+    if (!['SPAM', 'INAPPROPRIATE', 'MISLEADING', 'COPYRIGHT', 'OTHER'].includes(normalized)) { setSendError('Choose SPAM, INAPPROPRIATE, MISLEADING, COPYRIGHT, or OTHER.'); return; }
+    setReporting(messageId);
+    try { await chatApi.reportVideo(threadId, messageId, { reason: normalized }); setSendError('Report sent to the platform team.'); }
+    catch (err) { setSendError(err.message || 'Video report could not be sent.'); }
+    finally { setReporting(null); }
+  };
+
   if (loading) return <Spinner label="Loading messages" />;
   if (error) return <div className="p-4"><ErrorState error={error} onRetry={() => { setLoading(true); setError(null); loadLatest(true); }} /></div>;
 
@@ -130,7 +155,7 @@ function MessageList({ threadId, role, userId, writable, onSent }) {
   {showDay && <p className="my-3 text-center text-xs text-ink-400">{day}</p>}
   <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
     <div className={`max-w-[80%] rounded-2xl px-3.5 py-2 ${mine ? 'rounded-br-sm bg-[#2E68F4] text-white' : 'rounded-bl-sm bg-ink-100 text-ink'} ${m.pending ? 'opacity-60' : ''}`}>
-      <p className="whitespace-pre-wrap break-words">{m.body}</p>
+      {m.type === 'VIDEO' ? (m.videoUrl && youtubeEmbed(m.videoUrl) ? <div className="space-y-2"><div className="aspect-video w-[min(420px,70vw)] overflow-hidden rounded-lg bg-black"><iframe className="h-full w-full" src={youtubeEmbed(m.videoUrl)} title="Video shared in chat" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div>{m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}<div className="flex flex-wrap gap-3 text-xs"><a href={m.videoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline"><ExternalLink className="h-3 w-3"/>Open original link</a>{!mine && <button type="button" disabled={reporting === m.id} onClick={() => reportVideo(m.id)} className="underline">{reporting === m.id ? 'Reporting…' : 'Report video'}</button>}</div></div> : <p className="whitespace-pre-wrap break-words">{m.videoRemoved ? 'This video is unavailable.' : 'Video unavailable.'}</p>) : <p className="whitespace-pre-wrap break-words">{m.body}</p>}
       <p className={`mt-0.5 text-right text-[11px] ${mine ? 'text-white/70' : 'text-ink-400'}`}>
         {formatTime(m.createdAt)}
         {mine && !m.pending && (m.readAt ? ' · read' : ' · sent')}
@@ -144,12 +169,14 @@ function MessageList({ threadId, role, userId, writable, onSent }) {
         <div ref={bottomRef} />
       </div>
       {writable ? (
-        <form onSubmit={send} className="border-t border-ink-100 p-3">
+        <form onSubmit={videoMode ? sendVideo : send} className="border-t border-ink-100 p-3">
           {sendError && <p role="alert" className="mb-2 text-sm text-red-600">{sendError}</p>}
+          {videoMode && <label className="mb-2 block text-sm">YouTube video URL<input className="input mt-1" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://youtu.be/…" /></label>}
           <div className="flex items-end gap-2">
+            <Button type="button" variant={videoMode ? 'brand' : 'secondary'} icon={Video} aria-label="Share video" onClick={() => setVideoMode((v) => !v)} />
             <label htmlFor="chat-input" className="sr-only">Message</label>
             <textarea id="chat-input" rows={1} value={text} maxLength={MAX_LEN} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) send(e); }} placeholder="Write a message" className="input max-h-32 resize-none" />
-            <Button type="submit" icon={Send} loading={sending} disabled={!text.trim()} aria-label="Send message" />
+            <Button type="submit" icon={Send} loading={sending} disabled={videoMode ? !videoUrl.trim() : !text.trim()} aria-label={videoMode ? 'Send video' : 'Send message'} />
           </div>
           <p className="mt-1 text-right text-xs text-ink-400">{text.length}/{MAX_LEN}</p>
         </form>

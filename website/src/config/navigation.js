@@ -65,5 +65,6 @@ export const SUPER_ADMIN_NAV = [
   { to: '/platform/trainer-applications', label: 'Trainer applications', icon: UserCog },
   { to: '/platform/payouts', label: 'Payout requests', icon: Wallet },
   { to: '/platform/refunds', label: 'Refund reviews', icon: ShieldCheck },
+  { to: '/platform/video-reports', label: 'Video reports', icon: ShieldCheck },
   { to: '/platform/profile', label: 'Profile', icon: UserRound },
 ];

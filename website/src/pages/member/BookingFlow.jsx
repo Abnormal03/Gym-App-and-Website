@@ -9,7 +9,6 @@ import { asList } from '../../api/client';
 import { CHECKOUT_PACKAGE_KEY } from '../../config/apiShape';
 import { useAsync } from '../../hooks/useAsync';
 import { useSubmit } from '../../hooks/useSubmit';
-import { useToast } from '../../contexts/ToastContext';
 import { addMinutes, addisParts, addisToIso, formatDateTime, formatMoney, formatRange, isFuture, toAddisInput } from '../../utils/format';
 import { isUrl } from '../../utils/validators';
 import { Avatar, Card, PageHeader, Stars } from '../../components/common/Layout';
@@ -18,6 +17,7 @@ import { PackageCard, packageRestrictions } from '../../components/common/GymPar
 import AvailabilityGrid from '../../components/common/AvailabilityGrid';
 import { SelectField, TextField } from '../../components/common/Field';
 import Button from '../../components/common/Button';
+import { youtubeEmbed } from '../../utils/youtube';
 
 const STEPS = ['Package and time', 'Coach', 'Nutrition', 'Review and pay'];
 const DURATIONS = [30, 60, 90, 120, 150, 180, 210, 240];
@@ -152,6 +152,7 @@ function SlotStep({ gym, packages, draft, patch, onNext }) {
 }
 
 function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
+  const toast = useToast();
   const type = draft.coachType;
   const providers = useAsync(() => providersApi.search({ gymId: gym.id, type, ...(type === 'TRAINER' ? { includeIndependent: true } : {}) }), [gym.id, type], { enabled: type !== 'none' });
   const trainerOffers = useAsync(() => providersApi.trainerOffers(gym.id), [gym.id], { enabled: type === 'TRAINER' });
@@ -218,6 +219,7 @@ function CoachStep({ gym, draft, patch, startsAt, endIso, onBack, onNext }) {
 
       {draft.provider && windowFits && (
         <Card title={`${draft.provider.name}'s packages`}>
+          {youtubeEmbed(prof.introVideoUrl) && <div className="mb-4 space-y-2"><h3 className="font-medium">Intro video</h3><div className="aspect-video overflow-hidden rounded-xl bg-ink-950"><iframe className="h-full w-full" src={youtubeEmbed(prof.introVideoUrl)} title={`${draft.provider.name} intro video`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /></div><button type="button" className="text-sm text-brand underline" onClick={async () => { try { await providersApi.reportIntroVideo(draft.provider.id, { reason: 'OTHER' }); toast.success('Report sent to the platform team.'); } catch (e) { toast.error(e.message); } }}>Report intro video</button></div>}
           {profile.loading && !profile.data ? <Spinner label="Loading packages" /> : profile.error ? (
             <div className="space-y-3">
               <ErrorState error={profile.error} onRetry={profile.reload} title="Cannot load this coach's packages" />

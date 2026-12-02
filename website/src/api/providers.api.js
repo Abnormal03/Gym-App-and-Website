@@ -14,6 +14,7 @@ export const providersApi = {
   leaderboard: async (params) => (await api.get('/api/leaderboard/providers', clean(params))).data,
   // E-04 (unverified): profile with packages and availability, needed to pick a provider package.
   profile: (id) => api.get(`/api/v1/providers/${id}`),
+  reportIntroVideo: (id, body) => api.post(`/api/providers/${id}/intro-video/report`, body),
   // Admin
   adminList: (params) =>
   api.get("/api/providers/admin/manage", {
