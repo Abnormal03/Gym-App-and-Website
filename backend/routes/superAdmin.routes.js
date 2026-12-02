@@ -1,6 +1,7 @@
 const express = require('express');
 const { requireRole } = require('../middleware/auth.middleware');
 const controller = require('../controllers/superAdmin.controller');
+const videoReportController = require('../controllers/videoReport.controller');
 const router = express.Router();
 const guard = requireRole('SUPER_ADMIN');
 router.get('/profile', ...guard, controller.profile);
@@ -17,4 +18,6 @@ router.post('/registrations/:gymId/reject', ...guard, controller.reject);
 router.get('/trainer-applications', ...guard, controller.listTrainerApplications);
 router.post('/trainer-applications/:id/approve', ...guard, controller.approveTrainer);
 router.post('/trainer-applications/:id/reject', ...guard, controller.rejectTrainer);
+router.get('/video-reports', ...guard, videoReportController.list);
+router.post('/video-reports/:id/resolve', ...guard, videoReportController.resolve);
 module.exports = router;

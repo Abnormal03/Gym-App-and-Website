@@ -3,8 +3,13 @@ const { z } = require('zod');
 const chatService = require('../services/chatThread.service');
 
 const sendMessageBody = z.object({
+    type: z.literal('TEXT').optional(),
     body: z.string().trim().min(1).max(2000),
-}).strict();
+}).strict().or(z.object({
+    type: z.literal('VIDEO'),
+    videoUrl: z.string().trim().min(1).max(500),
+    body: z.string().trim().max(2000).optional(),
+}).strict());
 
 exports.listThreads = asyncHandler(async (req, res) => {
     const threads = await chatService.listThreads(req.auth);
@@ -20,7 +25,7 @@ exports.listMessages = asyncHandler(async (req, res) => {
 
 exports.sendMessage = asyncHandler(async (req, res) => {
     const payload = sendMessageBody.parse(req.body);
-    const message = await chatService.sendMessage(req.auth, req.params.threadId, payload.body, req.app.locals.io);
+    const message = await chatService.sendMessage(req.auth, req.params.threadId, payload, req.app.locals.io);
     return ok(res, { message });
 });
 

@@ -16,6 +16,7 @@ const {
 const {
   getProviderReviewsController,
 } = require("../controllers/providerReview.controller");
+const videoReportController = require("../controllers/videoReport.controller");
 
 const {
   requireRole,
@@ -51,6 +52,7 @@ router.post(
 );
 
 router.get("/:id", protect, getMemberProviderDetailController);
+router.post("/:providerId/intro-video/report", protect, ...requireRole("MEMBER", "TRAINER", "PHYSIOTHERAPIST", "NUTRITION_CONSULTANT"), videoReportController.reportIntro);
 
 router.get("/:id/packages", getProviderPackages);
 

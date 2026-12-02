@@ -3,6 +3,7 @@ const prismaModule = require('../config/prisma');
 const prisma = prismaModule.prisma || prismaModule;
 const { AppError } = require('../utils/errors');
 const { isExpoPushToken, sendExpoPush } = require('./pushNotification.service');
+const { normalizeYouTubeVideoUrl } = require('../utils/youtube');
 
 let firebaseAdmin = null;
 try {
@@ -19,6 +20,9 @@ function toPublicMessage(message, bodyOverride) {
         id: message.id,
         threadId: message.threadId,
         body: bodyOverride ?? (message.deletedAt ? 'This message was deleted' : message.body),
+        type: message.type || 'TEXT',
+        videoUrl: message.deletedAt || message.videoRemovedAt ? null : (message.videoUrl || null),
+        videoRemoved: Boolean(message.videoRemovedAt),
         senderUserId: message.senderUserId,
         senderProviderId: message.senderProviderId,
         createdAt: message.createdAt,
@@ -217,6 +221,8 @@ async function listThreads(auth) {
             lastMessage: lastMessage ? {
                 id: lastMessage.id,
                 body: lastMessage.deletedAt ? 'This message was deleted' : lastMessage.body,
+                type: lastMessage.type || 'TEXT',
+                videoUrl: lastMessage.deletedAt || lastMessage.videoRemovedAt ? null : (lastMessage.videoUrl || null),
                 createdAt: lastMessage.createdAt,
                 senderUserId: lastMessage.senderUserId,
                 senderProviderId: lastMessage.senderProviderId,
@@ -254,6 +260,9 @@ async function getThreadMessages(auth, threadId, before, limit = 50) {
             id: message.id,
             threadId: message.threadId,
             body: message.deletedAt ? 'This message was deleted' : message.body,
+            type: message.type || 'TEXT',
+            videoUrl: message.deletedAt || message.videoRemovedAt ? null : (message.videoUrl || null),
+            videoRemoved: Boolean(message.videoRemovedAt),
             senderUserId: message.senderUserId,
             senderProviderId: message.senderProviderId,
             createdAt: message.createdAt,
@@ -265,7 +274,14 @@ async function getThreadMessages(auth, threadId, before, limit = 50) {
 }
 
 async function sendMessage(auth, threadId, rawBody, io = null) {
-    const body = CHAT_MESSAGE_BODY.parse(rawBody);
+    const input = typeof rawBody === 'string' ? { type: 'TEXT', body: rawBody } : (rawBody || {});
+    const type = input.type || 'TEXT';
+    if (type !== 'TEXT' && type !== 'VIDEO') throw new AppError('VALIDATION', 'Message type is invalid');
+    const body = type === 'VIDEO'
+        ? z.string().trim().max(2000).optional().default('').parse(input.body)
+        : CHAT_MESSAGE_BODY.parse(input.body);
+    const videoUrl = type === 'VIDEO' ? normalizeYouTubeVideoUrl(input.videoUrl) : null;
+    if (type === 'VIDEO' && !videoUrl) throw new AppError('VALIDATION', 'Use a direct YouTube video URL');
     const thread = await ensureThreadMembership(auth, threadId);
     const userId = getMemberIdFromAuth(auth);
     const providerId = getProviderIdFromAuth(auth);
@@ -288,6 +304,8 @@ async function sendMessage(auth, threadId, rawBody, io = null) {
             senderUserId,
             senderProviderId,
             body,
+            type,
+            videoUrl,
         },
     });
 
@@ -295,6 +313,9 @@ async function sendMessage(auth, threadId, rawBody, io = null) {
         id: message.id,
         threadId: message.threadId,
         body: message.body,
+        type: message.type,
+        videoUrl: message.videoUrl,
+        videoRemoved: false,
         senderUserId: message.senderUserId,
         senderProviderId: message.senderProviderId,
         createdAt: message.createdAt,
@@ -315,7 +336,7 @@ async function sendMessage(auth, threadId, rawBody, io = null) {
             await sendPushNotification(
                 recipientFcmToken,
                 'New message',
-                body,
+                type === 'VIDEO' ? 'Shared a YouTube video' : body,
                 { threadId: String(thread.id), recipientId: String(recipientId) },
             );
         }

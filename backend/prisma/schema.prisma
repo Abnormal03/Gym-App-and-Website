@@ -75,6 +75,7 @@ model SuperAdmin {
   refundDecisions Payment[] @relation("PaymentRefundedBySuperAdmin")
   providerDecisions ProviderApprovalAudit[]
   reviewedProviders Provider[] @relation("ProviderReviewedBy")
+  videoReportsHandled VideoReport[] @relation("VideoReportHandledBy")
 }
 
 model GymApprovalAudit {
@@ -215,6 +216,7 @@ model Provider {
   password           String
   mustChangePassword Boolean                   @default(true)
   photoUrl           String?
+  introVideoUrl      String?
   fcmToken           String?
   bio                String?
   specializations    String[]
@@ -249,6 +251,7 @@ model Provider {
   sessions           TrainingSession[]
   badges             UserBadge[]
   gymPartnerships    TrainerGymPartnership[]
+  introVideoReports  VideoReport[]             @relation("VideoReportProviderIntro")
 
   @@index([gymId, type, isActive])
 }
@@ -468,6 +471,9 @@ model Message {
   senderUserId     Int?
   senderProviderId Int?
   body             String
+  type             ChatMessageType @default(TEXT)
+  videoUrl         String?
+  videoRemovedAt   DateTime?
   createdAt        DateTime   @default(now())
   readAt           DateTime?
   editedAt         DateTime?
@@ -477,8 +483,36 @@ model Message {
   senderProvider   Provider?  @relation(fields: [senderProviderId], references: [id])
   senderUser       User?      @relation(fields: [senderUserId], references: [id])
   thread           ChatThread @relation(fields: [threadId], references: [id])
+  videoReports     VideoReport[]
 
   @@index([threadId, createdAt])
+}
+
+model VideoReport {
+  id                     Int                @id @default(autoincrement())
+  targetType             VideoReportTarget
+  providerId             Int?
+  messageId              Int?
+  reporterRole           String
+  reporterId             Int
+  reason                 VideoReportReason
+  details                String?
+  videoUrlSnapshot       String
+  targetLabelSnapshot    String
+  targetBodySnapshot     String?
+  status                 VideoReportStatus  @default(PENDING)
+  resolutionNote         String?
+  handledBySuperAdminId  Int?
+  handledAt              DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  provider               Provider?          @relation("VideoReportProviderIntro", fields: [providerId], references: [id], onDelete: SetNull)
+  message                Message?           @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  handledBySuperAdmin    SuperAdmin?        @relation("VideoReportHandledBy", fields: [handledBySuperAdminId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetType, providerId])
+  @@index([targetType, messageId])
 }
 
 model Review {
@@ -648,6 +682,30 @@ enum ProviderType {
   TRAINER
   PHYSIOTHERAPIST
   NUTRITION_CONSULTANT
+}
+
+enum ChatMessageType {
+  TEXT
+  VIDEO
+}
+
+enum VideoReportTarget {
+  PROVIDER_INTRO
+  CHAT_MESSAGE
+}
+
+enum VideoReportReason {
+  SPAM
+  INAPPROPRIATE
+  MISLEADING
+  COPYRIGHT
+  OTHER
+}
+
+enum VideoReportStatus {
+  PENDING
+  DISMISSED
+  ACTIONED
 }
 
 enum ProviderApprovalStatus {

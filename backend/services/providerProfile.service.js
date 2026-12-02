@@ -11,6 +11,7 @@ const toMyProfile = (p) => ({
     email: p.email,
     phone: p.phone,
     photoUrl: p.photoUrl,
+    introVideoUrl: p.introVideoUrl,
     bio: p.bio,
     specializations: p.specializations,
     experienceYears: p.experienceYears,

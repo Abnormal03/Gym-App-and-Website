@@ -3,6 +3,7 @@
  * (type, gymId, sharePercent, email, isActive on themselves...) are rejected with VALIDATION, never silently ignored.
  */
 const { z } = require('zod');
+const { normalizeYouTubeVideoUrl } = require('../utils/youtube');
 
 const id = z.coerce.number().int().positive();
 const boolQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -20,6 +21,10 @@ const updateProfile = z
         specializations: stringList.optional(),
         experienceYears: z.number().int().min(0).max(60).optional(),
         certifications: stringList.optional(),
+        introVideoUrl: z.union([
+            z.string().trim().max(500).refine((value) => Boolean(normalizeYouTubeVideoUrl(value)), 'Use a direct YouTube video URL'),
+            z.null(),
+        ]).transform((value) => value === null ? null : normalizeYouTubeVideoUrl(value)).optional(),
     })
     .strict()
     .refine(atLeastOne, NEED_ONE);
