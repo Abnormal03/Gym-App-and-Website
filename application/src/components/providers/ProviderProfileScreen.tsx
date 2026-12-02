@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Alert,
   ActivityIndicator,
   Image,
   Pressable,
@@ -8,6 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { WebView } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ScreenHeader } from "../common/ScreenHeader";
@@ -17,6 +19,10 @@ import { useProviderReviews } from "../../hooks/useProviderReviews";
 import { useTheme } from "../../hooks/useTheme";
 import { ProviderType } from "../../types/gym.types";
 import { ProviderDetailSkeleton } from "../gym/SkeletonLoading";
+import { youtubeEmbedUrl, youtubeThumbnailUrl } from "../../utils/youtube";
+import { VideoReportSheet } from "../videos/VideoReportSheet";
+import { providerService } from "../../services/provider.service";
+import { useRouter } from "expo-router";
 
 type ProviderProfileScreenProps = {
   providerId: number | null;
@@ -28,8 +34,11 @@ export function ProviderProfileScreen({
   type,
 }: ProviderProfileScreenProps) {
   const { theme } = useTheme();
+  const router = useRouter();
   const styles = createStyles(theme);
   const [showAllReviews, setShowAllReviews] = useState(false);
+  const [introPlaying, setIntroPlaying] = useState(false);
+  const [reportIntro, setReportIntro] = useState(false);
   const {
     provider,
     loading,
@@ -125,6 +134,30 @@ export function ProviderProfileScreen({
                 </View>
               </View>
             </View>
+
+            {provider.introVideoUrl ? (
+              <View style={styles.introSection}>
+                <Text style={styles.introTitle}>Intro video</Text>
+                <View style={styles.introFrame}>
+                  {introPlaying && youtubeEmbedUrl(provider.introVideoUrl) ? (
+                    <WebView source={{ uri: youtubeEmbedUrl(provider.introVideoUrl)! }} style={styles.introPlayer} allowsFullscreenVideo mediaPlaybackRequiresUserAction javaScriptEnabled />
+                  ) : (
+                    <Pressable accessibilityRole="button" accessibilityLabel="Play provider intro video" onPress={() => setIntroPlaying(true)} style={styles.introPreview}>
+                      {youtubeThumbnailUrl(provider.introVideoUrl) ? <Image source={{ uri: youtubeThumbnailUrl(provider.introVideoUrl)! }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+                      <View style={styles.introShade} />
+                      <View style={styles.playButton}><Ionicons name="play" size={32} color="#fff" /></View>
+                      <Text style={styles.introBadge}>INTRO VIDEO</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <View style={styles.videoActions}>
+                  <Pressable onPress={() => router.push({ pathname: '/video-player', params: { url: provider.introVideoUrl!, title: `${provider.name} intro video`, providerId: String(provider.id), reportTarget: 'INTRO' } })}>
+                    <Text style={styles.videoActionText}>Open player</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setReportIntro(true)}><Text style={styles.reportText}>Report</Text></Pressable>
+                </View>
+              </View>
+            ) : null}
 
             <View style={styles.section}>
               <View style={styles.sectionHeading}>
@@ -252,6 +285,11 @@ export function ProviderProfileScreen({
           </ScrollView>
         )}
       </View>
+      <VideoReportSheet visible={reportIntro} onClose={() => setReportIntro(false)} onSelect={(reason) => {
+        setReportIntro(false);
+        if (!provider) return;
+        void providerService.reportIntroVideo(provider.id, reason).then(() => Alert.alert('Report sent', 'An admin will review this video.')).catch((failure) => Alert.alert('Unable to report video', failure instanceof Error ? failure.message : 'Please try again.'));
+      }} />
     </SafeAreaView>
   );
 }
@@ -267,6 +305,17 @@ const createStyles = (theme: ThemePalette) =>
       backgroundColor: theme.background,
     },
     content: { paddingBottom: 38 },
+    introSection: { marginHorizontal: 20, marginTop: 18, marginBottom: 8 },
+    introTitle: { color: theme.muted, fontSize: 16, fontWeight: '700', textTransform: 'uppercase', marginBottom: 10 },
+    introFrame: { height: 215, borderRadius: 16, backgroundColor: '#10151d', overflow: 'hidden' },
+    introPlayer: { flex: 1, backgroundColor: '#10151d' },
+    introPreview: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    introShade: { ...StyleSheet.absoluteFill, backgroundColor: '#080d1770' },
+    playButton: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: '#fff', backgroundColor: '#ffffff35', alignItems: 'center', justifyContent: 'center' },
+    introBadge: { position: 'absolute', left: 14, top: 13, backgroundColor: '#ffffff35', color: '#fff', borderRadius: 20, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 7, fontWeight: '700', fontSize: 12 },
+    videoActions: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 10 },
+    videoActionText: { color: theme.primary, fontWeight: '600' },
+    reportText: { color: theme.muted, fontWeight: '600' },
     state: {
       flex: 1,
       alignItems: "center",

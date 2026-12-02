@@ -43,6 +43,9 @@ export interface ChatMessage {
   senderId: number | string;
   senderType: string;
   content: string;
+  type: "TEXT" | "VIDEO";
+  videoUrl?: string | null;
+  videoRemoved?: boolean;
   createdAt: string;
   readAt?: string | null;
   isDeleted?: boolean;

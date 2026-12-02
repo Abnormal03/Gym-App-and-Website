@@ -39,6 +39,7 @@ const normalizeProvider = (value: unknown): Provider => {
         : typeof raw.profilePhotoUrl === 'string'
           ? raw.profilePhotoUrl
           : null,
+    introVideoUrl: typeof raw.introVideoUrl === 'string' ? raw.introVideoUrl : null,
     profilePhotoUrl:
       typeof raw.profilePhotoUrl === 'string'
         ? raw.profilePhotoUrl
@@ -63,6 +64,9 @@ const getPayload = (response: unknown): RecordValue => {
 };
 
 export const providerService = {
+  reportIntroVideo: async (providerId: number, reason: string, details?: string): Promise<void> => {
+    await api.post(`/providers/${providerId}/intro-video/report`, { reason, ...(details ? { details } : {}) });
+  },
   getTrainerOffers: async (gymId: number): Promise<Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }>> => {
     const response = await api.get(`/gyms/${gymId}/trainer-offers`);
     const payload = asRecord(unwrapApiResponse(response));

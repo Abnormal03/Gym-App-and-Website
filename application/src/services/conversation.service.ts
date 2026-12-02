@@ -249,6 +249,9 @@ const normalizeMessage = (
     senderId: requiredId(senderId, "message sender ID"),
     senderType,
     content: (message.content ?? message.body) as string,
+    type: message.type === 'VIDEO' ? 'VIDEO' : 'TEXT',
+    videoUrl: typeof message.videoUrl === 'string' ? message.videoUrl : null,
+    videoRemoved: message.videoRemoved === true || message.videoRemovedAt != null,
     createdAt: (message.createdAt ?? message.sentAt ?? message.timestamp) as string,
     readAt: typeof message.readAt === "string" ? message.readAt : null,
     isDeleted: message.deletedAt != null || message.isDeleted === true,
@@ -376,6 +379,30 @@ export const conversationService = {
       ),
     );
     return normalizeMessage(response?.message ?? response, conversationId);
+  },
+
+  sendVideoMessage: async (
+    conversationId: number | string,
+    videoUrl: string,
+    note = '',
+  ): Promise<ChatMessage> => {
+    const response = asRecord(unwrapResponse(await api.post<unknown>(
+      `/chats/${encodeURIComponent(String(conversationId))}/messages`,
+      { type: 'VIDEO', videoUrl, ...(note.trim() ? { body: note.trim() } : {}) },
+    )));
+    return normalizeMessage(response?.message ?? response, conversationId);
+  },
+
+  reportVideo: async (
+    conversationId: number | string,
+    messageId: number | string,
+    reason: string,
+    details?: string,
+  ): Promise<void> => {
+    await api.post<unknown>(
+      `/chats/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/report`,
+      { reason, ...(details?.trim() ? { details: details.trim() } : {}) },
+    );
   },
 
   editMessage: async (

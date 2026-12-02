@@ -228,6 +228,25 @@ export const useConversationMessages = (conversationId: string | null) => {
     }
   };
 
+  const sendVideo = async (videoUrl: string, note = '') => {
+    if (!conversationId || sending) return false;
+    const requestVersion = conversationVersion.current;
+    setSending(true);
+    setSendError(null);
+    try {
+      const message = await conversationService.sendVideoMessage(conversationId, videoUrl, note);
+      if (requestVersion !== conversationVersion.current) return false;
+      applyMessages(mergeMessages(messagesRef.current, [message]));
+      return true;
+    } catch (sendFailure) {
+      if (requestVersion !== conversationVersion.current) return false;
+      setSendError(getErrorMessage(sendFailure, 'Unable to share this video.'));
+      return false;
+    } finally {
+      if (requestVersion === conversationVersion.current) setSending(false);
+    }
+  };
+
   const edit = async (messageId: number | string, content: string) => {
     if (!conversationId || !content.trim() || sending) return false;
     setSending(true);
@@ -274,6 +293,7 @@ export const useConversationMessages = (conversationId: string | null) => {
     refresh,
     loadOlder,
     send,
+    sendVideo,
     edit,
     remove,
   };

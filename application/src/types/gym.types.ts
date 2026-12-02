@@ -73,6 +73,7 @@ export interface Provider {
   specializations: string[];
   profilePhotoUrl?: string | null;
   photoUrl?: string | null;
+  introVideoUrl?: string | null;
   sessionPrice?: number | string | null;
   verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
   bio?: string | null;

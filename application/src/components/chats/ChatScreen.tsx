@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   ActivityIndicator,
   Animated,
   FlatList,
@@ -16,6 +17,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../hooks/useTheme";
 import { useConversations } from "../../hooks/useConversations";
@@ -24,6 +26,9 @@ import { ChatMessage } from "../../types/chat.types";
 import { providerService } from "../../services/provider.service";
 import { sessionService } from "../../services/session.service";
 import type { ProviderSession } from "../../types/session.types";
+import { VideoReportSheet } from "../videos/VideoReportSheet";
+import { youtubeThumbnailUrl, youtubeVideoId } from "../../utils/youtube";
+import { conversationService } from "../../services/conversation.service";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
@@ -55,10 +60,14 @@ export default function ChatScreen() {
     refresh,
     loadOlder,
     send,
+    sendVideo,
     edit,
     remove,
   } = useConversationMessages(conversation ? String(conversation.id) : null);
   const [draft, setDraft] = useState("");
+  const [sharingVideo, setSharingVideo] = useState(false);
+  const [videoUrlDraft, setVideoUrlDraft] = useState("");
+  const [reportVideoMessageId, setReportVideoMessageId] = useState<string | null>(null);
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(
     null,
   );
@@ -126,7 +135,12 @@ export default function ChatScreen() {
 
   const onSend = async () => {
     const message = draft.trim();
-    if (!message || !conversation?.eligible || sending || error) return;
+    if ((!sharingVideo && !message) || (sharingVideo && !videoUrlDraft.trim()) || !conversation?.eligible || sending || error) return;
+    if (sharingVideo) {
+      const sent = await sendVideo(videoUrlDraft.trim(), message);
+      if (sent) { setDraft(""); setVideoUrlDraft(""); setSharingVideo(false); }
+      return;
+    }
     const sent = editingMessageId
       ? await edit(editingMessageId, message)
       : await send(message);
@@ -592,24 +606,24 @@ export default function ChatScreen() {
                             ],
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.messageText,
-                          {
-                            color: item.isDeleted
-                              ? theme.muted
-                              : fromMember
-                                ? "#FFFFFF"
-                                : theme.foreground,
-                            fontStyle: item.isDeleted ? "italic" : "normal",
-                          },
-                        ]}
-                      >
-                        {item.isDeleted
-                          ? "This message was deleted"
-                          : item.content}
-                        {item.editedAt && !item.isDeleted ? " · edited" : ""}
-                      </Text>
+                      {item.isDeleted ? (
+                        <Text style={[styles.messageText, { color: theme.muted, fontStyle: 'italic' }]}>This message was deleted</Text>
+                      ) : item.type === 'VIDEO' ? (
+                        <View style={styles.videoMessage}>
+                          {item.videoUrl ? <Pressable onPress={() => router.push({ pathname: '/video-player', params: { url: item.videoUrl!, title: 'YouTube video', note: item.content, sender: fromMember ? 'you' : conversation.contact.name, threadId: String(conversation.id), messageId: String(item.id), reportTarget: 'CHAT' } })} style={styles.videoPreview}>
+                            {youtubeThumbnailUrl(item.videoUrl) ? <Image source={{ uri: youtubeThumbnailUrl(item.videoUrl)! }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+                            <View style={styles.videoShade} />
+                            <View style={styles.videoPlay}><MaterialIcons name="play-arrow" size={34} color="#fff" /></View>
+                            <Text style={styles.videoLabel}>YouTube video</Text>
+                          </Pressable> : <View style={styles.videoUnavailable}><Text style={{ color: theme.muted }}>{item.videoRemoved ? 'This video was removed by an admin.' : 'This video is unavailable.'}</Text></View>}
+                          {item.content ? <Text style={[styles.messageText, { color: fromMember ? '#fff' : theme.foreground }]}>{item.content}</Text> : null}
+                          <Pressable onPress={() => setReportVideoMessageId(String(item.id))} style={styles.videoReportButton}><Text style={{ color: fromMember ? '#fff' : theme.primary, fontSize: 12, fontWeight: '600' }}>Report video</Text></Pressable>
+                        </View>
+                      ) : (
+                        <Text style={[styles.messageText, { color: fromMember ? '#FFFFFF' : theme.foreground }]}>
+                          {item.content}{item.editedAt ? ' · edited' : ''}
+                        </Text>
+                      )}
                     </Pressable>
 
                     <View
@@ -662,11 +676,26 @@ export default function ChatScreen() {
                     <MaterialIcons name="close" size={19} color={theme.muted} />
                   </Pressable>
                 ) : null}
+                <View style={styles.composerFields}>
+                  {!editingMessageId ? <Pressable accessibilityRole="button" accessibilityLabel={sharingVideo ? 'Switch to text message' : 'Share YouTube video'} onPress={() => { setSharingVideo((v) => !v); setVideoUrlDraft(''); }} style={styles.videoToggle}>
+                    <MaterialIcons name={sharingVideo ? 'chat-bubble-outline' : 'video-library'} size={21} color={theme.primary} />
+                  </Pressable> : null}
+                  {sharingVideo ? <TextInput
+                    accessibilityLabel="YouTube video URL"
+                    value={videoUrlDraft}
+                    onChangeText={setVideoUrlDraft}
+                    placeholder="YouTube video URL"
+                    placeholderTextColor={theme.muted}
+                    autoCapitalize="none"
+                    keyboardType="url"
+                    style={[styles.videoUrlInput, { backgroundColor: theme.input, borderColor: theme.border, color: theme.foreground }]}
+                    editable={!sending && !error}
+                  /> : null}
                 <TextInput
                   accessibilityLabel={
                     editingMessageId
                       ? "Edit message"
-                      : `Message ${conversation.contact.name}`
+                      : sharingVideo ? 'Optional note for video' : `Message ${conversation.contact.name}`
                   }
                   value={draft}
                   onChangeText={setDraft}
@@ -674,7 +703,7 @@ export default function ChatScreen() {
                   placeholder={
                     editingMessageId
                       ? "Edit your message…"
-                      : `Message ${conversation.contact.name}…`
+                      : sharingVideo ? 'Add a note (optional)…' : `Message ${conversation.contact.name}…`
                   }
                   placeholderTextColor={theme.muted}
                   style={[
@@ -690,6 +719,7 @@ export default function ChatScreen() {
                   editable={!sending && !error && conversation.eligible}
                   returnKeyType="send"
                 />
+                </View>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
@@ -700,13 +730,13 @@ export default function ChatScreen() {
                       sending ||
                       Boolean(error) ||
                       !conversation.eligible ||
-                      !draft.trim(),
+                      (sharingVideo ? !videoUrlDraft.trim() : !draft.trim()),
                   }}
                   disabled={
                     sending ||
                     Boolean(error) ||
                     !conversation.eligible ||
-                    !draft.trim()
+                    (sharingVideo ? !videoUrlDraft.trim() : !draft.trim())
                   }
                   onPress={() => void onSend()}
                   style={[
@@ -715,7 +745,7 @@ export default function ChatScreen() {
                     (sending ||
                       Boolean(error) ||
                       !conversation.eligible ||
-                      !draft.trim()) &&
+                      (sharingVideo ? !videoUrlDraft.trim() : !draft.trim())) &&
                       styles.disabled,
                   ]}
                 >
@@ -823,6 +853,12 @@ export default function ChatScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      <VideoReportSheet visible={reportVideoMessageId !== null} onClose={() => setReportVideoMessageId(null)} onSelect={(reason) => {
+        const messageId = reportVideoMessageId;
+        setReportVideoMessageId(null);
+        if (!conversation || !messageId) return;
+        void conversationService.reportVideo(conversation.id, messageId, reason).then(() => Alert.alert('Report sent', 'An admin will review this video.')).catch((failure) => Alert.alert('Unable to report video', failure instanceof Error ? failure.message : 'Please try again.'));
+      }} />
     </SafeAreaView>
   );
 }
@@ -958,6 +994,16 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     padding: 12,
   },
+  composerFields: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  videoToggle: { width: 38, height: 44, alignItems: 'center', justifyContent: 'center' },
+  videoUrlInput: { width: '100%', minHeight: 44, maxHeight: 80, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13 },
+  videoMessage: { gap: 8, minWidth: 190 },
+  videoPreview: { height: 120, borderRadius: 12, overflow: 'hidden', backgroundColor: '#111923', alignItems: 'center', justifyContent: 'center' },
+  videoShade: { ...StyleSheet.absoluteFill, backgroundColor: '#080d1760' },
+  videoPlay: { width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: '#fff', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff30' },
+  videoLabel: { position: 'absolute', left: 10, bottom: 8, color: '#fff', fontSize: 12, fontWeight: '700' },
+  videoUnavailable: { minHeight: 90, backgroundColor: '#10151d', borderRadius: 12, alignItems: 'center', justifyContent: 'center', padding: 12 },
+  videoReportButton: { alignSelf: 'flex-end', paddingVertical: 3, paddingHorizontal: 4 },
   cancelEdit: {
     width: 36,
     height: 42,
