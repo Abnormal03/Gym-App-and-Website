@@ -23,6 +23,7 @@ import { youtubeEmbedUrl, youtubeThumbnailUrl } from "../../utils/youtube";
 import { VideoReportSheet } from "../videos/VideoReportSheet";
 import { providerService } from "../../services/provider.service";
 import { useRouter } from "expo-router";
+import { BASE_URL } from "../../services/localBaseUrl";
 
 type ProviderProfileScreenProps = {
   providerId: number | null;
@@ -39,12 +40,10 @@ export function ProviderProfileScreen({
   const [showAllReviews, setShowAllReviews] = useState(false);
   const [introPlaying, setIntroPlaying] = useState(false);
   const [reportIntro, setReportIntro] = useState(false);
-  const {
-    provider,
-    loading,
-    error,
-    refetch,
-  } = useProviderDetails(providerId, type);
+  const { provider, loading, error, refetch } = useProviderDetails(
+    providerId,
+    type,
+  );
   const {
     reviews,
     loading: reviewsLoading,
@@ -63,11 +62,29 @@ export function ProviderProfileScreen({
       : type === "PHYSIOTHERAPIST"
         ? "Physiotherapist"
         : "Nutrition Consultant");
+  const youtubeReferer = (() => {
+    try {
+      return `${new URL(BASE_URL).origin}/`;
+    } catch {
+      return undefined;
+    }
+  })();
 
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.screen}>
-        <ScreenHeader title={title} />
+        <ScreenHeader
+          title={
+            type === "NUTRITION_CONSULTANT"
+              ? "Nutrition advisor"
+              : type === "TRAINER"
+                ? "Personal trainer"
+                : "Physiotherapist"
+          }
+          subtitle="Profile"
+          boxedBackButton
+          hideAccountButton
+        />
         {loading ? (
           <ProviderDetailSkeleton theme={theme} />
         ) : error || !provider ? (
@@ -99,7 +116,8 @@ export function ProviderProfileScreen({
                 ) : (
                   <View style={styles.photoPlaceholder}>
                     <Text style={styles.photoInitial}>
-                      {provider.name.trim().charAt(0).toLocaleUpperCase() || "?"}
+                      {provider.name.trim().charAt(0).toLocaleUpperCase() ||
+                        "?"}
                     </Text>
                   </View>
                 )}
@@ -140,24 +158,79 @@ export function ProviderProfileScreen({
                 <Text style={styles.introTitle}>Intro video</Text>
                 <View style={styles.introFrame}>
                   {introPlaying && youtubeEmbedUrl(provider.introVideoUrl) ? (
-                    <WebView source={{ uri: youtubeEmbedUrl(provider.introVideoUrl)! }} style={styles.introPlayer} allowsFullscreenVideo mediaPlaybackRequiresUserAction javaScriptEnabled />
+                    <WebView
+                      source={{
+                        uri: youtubeEmbedUrl(provider.introVideoUrl)!,
+                        ...(youtubeReferer
+                          ? { headers: { Referer: youtubeReferer } }
+                          : {}),
+                      }}
+                      style={styles.introPlayer}
+                      allowsFullscreenVideo
+                      mediaPlaybackRequiresUserAction
+                      javaScriptEnabled
+                      domStorageEnabled
+                      setSupportMultipleWindows={false}
+                    />
                   ) : (
-                    <Pressable accessibilityRole="button" accessibilityLabel="Play provider intro video" onPress={() => setIntroPlaying(true)} style={styles.introPreview}>
-                      {youtubeThumbnailUrl(provider.introVideoUrl) ? <Image source={{ uri: youtubeThumbnailUrl(provider.introVideoUrl)! }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Play provider intro video"
+                      onPress={() => setIntroPlaying(true)}
+                      style={styles.introPreview}
+                    >
+                      {youtubeThumbnailUrl(provider.introVideoUrl) ? (
+                        <Image
+                          source={{
+                            uri: youtubeThumbnailUrl(provider.introVideoUrl)!,
+                          }}
+                          style={StyleSheet.absoluteFill}
+                          resizeMode="cover"
+                        />
+                      ) : null}
                       <View style={styles.introShade} />
-                      <View style={styles.playButton}><Ionicons name="play" size={32} color="#fff" /></View>
+                      <View style={styles.playButton}>
+                        <Ionicons name="play" size={32} color="#fff" />
+                      </View>
                       <Text style={styles.introBadge}>INTRO VIDEO</Text>
                     </Pressable>
                   )}
                 </View>
                 <View style={styles.videoActions}>
-                  <Pressable onPress={() => router.push({ pathname: '/video-player', params: { url: provider.introVideoUrl!, title: `${provider.name} intro video`, providerId: String(provider.id), reportTarget: 'INTRO' } })}>
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: "/video-player",
+                        params: {
+                          url: provider.introVideoUrl!,
+                          title: `${provider.name} intro video`,
+                          providerId: String(provider.id),
+                          reportTarget: "INTRO",
+                        },
+                      })
+                    }
+                  >
                     <Text style={styles.videoActionText}>Open player</Text>
                   </Pressable>
-                  <Pressable onPress={() => setReportIntro(true)}><Text style={styles.reportText}>Report</Text></Pressable>
+                  <Pressable onPress={() => setReportIntro(true)}>
+                    <Text style={styles.reportText}>Report</Text>
+                  </Pressable>
                 </View>
               </View>
             ) : null}
+
+            {provider.specializations.length > 0 && (
+              <View style={styles.specialtiesSection}>
+                <Text style={styles.introTitle}>Specialties</Text>
+                <View style={styles.specialtyList}>
+                  {provider.specializations.map((item) => (
+                    <View key={item} style={styles.specialtyChip}>
+                      <Text style={styles.specialtyChipText}>{item}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
 
             <View style={styles.section}>
               <View style={styles.sectionHeading}>
@@ -285,11 +358,27 @@ export function ProviderProfileScreen({
           </ScrollView>
         )}
       </View>
-      <VideoReportSheet visible={reportIntro} onClose={() => setReportIntro(false)} onSelect={(reason) => {
-        setReportIntro(false);
-        if (!provider) return;
-        void providerService.reportIntroVideo(provider.id, reason).then(() => Alert.alert('Report sent', 'An admin will review this video.')).catch((failure) => Alert.alert('Unable to report video', failure instanceof Error ? failure.message : 'Please try again.'));
-      }} />
+      <VideoReportSheet
+        visible={reportIntro}
+        onClose={() => setReportIntro(false)}
+        onSelect={(reason) => {
+          setReportIntro(false);
+          if (!provider) return;
+          void providerService
+            .reportIntroVideo(provider.id, reason)
+            .then(() =>
+              Alert.alert("Report sent", "An admin will review this video."),
+            )
+            .catch((failure) =>
+              Alert.alert(
+                "Unable to report video",
+                failure instanceof Error
+                  ? failure.message
+                  : "Please try again.",
+              ),
+            );
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -306,16 +395,52 @@ const createStyles = (theme: ThemePalette) =>
     },
     content: { paddingBottom: 38 },
     introSection: { marginHorizontal: 20, marginTop: 18, marginBottom: 8 },
-    introTitle: { color: theme.muted, fontSize: 16, fontWeight: '700', textTransform: 'uppercase', marginBottom: 10 },
-    introFrame: { height: 215, borderRadius: 16, backgroundColor: '#10151d', overflow: 'hidden' },
-    introPlayer: { flex: 1, backgroundColor: '#10151d' },
-    introPreview: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    introShade: { ...StyleSheet.absoluteFill, backgroundColor: '#080d1770' },
-    playButton: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: '#fff', backgroundColor: '#ffffff35', alignItems: 'center', justifyContent: 'center' },
-    introBadge: { position: 'absolute', left: 14, top: 13, backgroundColor: '#ffffff35', color: '#fff', borderRadius: 20, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 7, fontWeight: '700', fontSize: 12 },
-    videoActions: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 10 },
-    videoActionText: { color: theme.primary, fontWeight: '600' },
-    reportText: { color: theme.muted, fontWeight: '600' },
+    introTitle: {
+      color: theme.muted,
+      fontSize: 16,
+      fontWeight: "700",
+      textTransform: "uppercase",
+      marginBottom: 10,
+    },
+    introFrame: {
+      height: 215,
+      borderRadius: 16,
+      backgroundColor: "#10151d",
+      overflow: "hidden",
+    },
+    introPlayer: { flex: 1, backgroundColor: "#10151d" },
+    introPreview: { flex: 1, alignItems: "center", justifyContent: "center" },
+    introShade: { ...StyleSheet.absoluteFill, backgroundColor: "#080d1770" },
+    playButton: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      borderWidth: 2,
+      borderColor: "#fff",
+      backgroundColor: "#ffffff35",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    introBadge: {
+      position: "absolute",
+      left: 14,
+      top: 13,
+      backgroundColor: "#ffffff35",
+      color: "#fff",
+      borderRadius: 20,
+      overflow: "hidden",
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      fontWeight: "700",
+      fontSize: 12,
+    },
+    videoActions: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingTop: 10,
+    },
+    videoActionText: { color: theme.primary, fontWeight: "600" },
+    reportText: { color: theme.muted, fontWeight: "600" },
     state: {
       flex: 1,
       alignItems: "center",
@@ -334,39 +459,37 @@ const createStyles = (theme: ThemePalette) =>
     retryText: { color: "#FFFFFF", fontWeight: "700" },
     hero: {
       paddingHorizontal: 20,
-      paddingTop: 20,
-      paddingBottom: 28,
-      backgroundColor: theme.input,
-      gap: 22,
+      paddingBottom: 10,
+      backgroundColor: theme.background,
     },
     summary: {
-      minHeight: 114,
+      minHeight: 100,
       flexDirection: "row",
       alignItems: "center",
-      gap: 18,
+      gap: 14,
     },
     photo: {
       width: 112,
       height: 112,
-      borderRadius: 14,
+      borderRadius: 56,
       backgroundColor: theme.border,
     },
     photoPlaceholder: {
-      width: 112,
-      height: 112,
-      borderRadius: 14,
+      width: 70,
+      height: 70,
+      borderRadius: 56,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.card,
+      backgroundColor: theme.border,
     },
     photoInitial: {
-      color: theme.foreground,
+      color: theme.primary,
       fontSize: 36,
       fontWeight: "700",
     },
-    providerInfo: { flex: 1, gap: 6 },
+    providerInfo: { flex: 1, gap: 4 },
     name: { color: theme.foreground, fontSize: 24, fontWeight: "800" },
-    specialty: { color: theme.primary, fontSize: 12, fontWeight: "700" },
+    specialty: { color: theme.muted, fontSize: 15, fontWeight: "500" },
     stats: { flexDirection: "row", gap: 10 },
     statCard: {
       flex: 1,
@@ -374,10 +497,12 @@ const createStyles = (theme: ThemePalette) =>
       alignItems: "center",
       justifyContent: "center",
       padding: 8,
-      borderRadius: 12,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: theme.border,
       backgroundColor: theme.card,
     },
-    statValue: { color: theme.foreground, fontSize: 17, fontWeight: "800" },
+    statValue: { color: theme.foreground, fontSize: 20, fontWeight: "800" },
     statLabel: {
       marginTop: 4,
       color: theme.muted,
@@ -387,7 +512,20 @@ const createStyles = (theme: ThemePalette) =>
     },
     star: { color: theme.primary },
     highlight: { color: theme.primary },
-    section: { paddingHorizontal: 20, paddingTop: 30 },
+    specialtiesSection: { paddingHorizontal: 20, paddingTop: 20 },
+    specialtyList: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    specialtyChip: {
+      borderRadius: 20,
+      backgroundColor: theme.input,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    specialtyChipText: {
+      color: theme.primary,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    section: { paddingHorizontal: 20, paddingTop: 24 },
     sectionHeading: {
       flexDirection: "row",
       alignItems: "center",
@@ -409,7 +547,7 @@ const createStyles = (theme: ThemePalette) =>
     bioCard: {
       gap: 16,
       padding: 16,
-      borderRadius: 14,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: theme.border,
       backgroundColor: theme.card,

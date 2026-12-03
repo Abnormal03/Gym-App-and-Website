@@ -10,6 +10,7 @@ import { VideoReportSheet } from '../../src/components/videos/VideoReportSheet';
 import { providerService } from '../../src/services/provider.service';
 import { conversationService } from '../../src/services/conversation.service';
 import { youtubeEmbedUrl } from '../../src/utils/youtube';
+import { BASE_URL } from '../../src/services/localBaseUrl';
 
 export default function VideoPlayerScreen() {
   const params = useLocalSearchParams<{ url?: string; title?: string; note?: string; sender?: string; providerId?: string; threadId?: string; messageId?: string; reportTarget?: string }>();
@@ -19,6 +20,7 @@ export default function VideoPlayerScreen() {
   const [unavailable, setUnavailable] = useState(false);
   const url = typeof params.url === 'string' ? params.url : '';
   const embed = youtubeEmbedUrl(url);
+  const youtubeReferer = (() => { try { return `${new URL(BASE_URL).origin}/`; } catch { return undefined; } })();
   const isChatVideo = params.reportTarget === 'CHAT';
 
   const replyInChat = () => {
@@ -44,13 +46,15 @@ export default function VideoPlayerScreen() {
     <ScreenHeader title="Video" subtitle={isChatVideo ? 'Shared in chat' : 'Provider intro'} />
     <View style={styles.playerFrame}>
       {embed ? <WebView
-        source={{ uri: embed }}
         style={styles.webview}
         allowsFullscreenVideo
         mediaPlaybackRequiresUserAction
         javaScriptEnabled
         onError={() => setUnavailable(true)}
         onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setUnavailable(true); }}
+        domStorageEnabled
+        setSupportMultipleWindows={false}
+        source={{ uri: embed, ...(youtubeReferer ? { headers: { Referer: youtubeReferer } } : {}) }}
       /> : <View style={styles.broken}><Ionicons name="videocam-off-outline" size={38} color="#98a2b3" /><Text style={styles.brokenText}>This video is unavailable</Text></View>}
     </View>
     <View style={styles.content}>
