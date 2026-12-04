@@ -131,67 +131,19 @@ const chapaCallbackController = async (req, res) => {
       });
     }
 
-    // Always verify the transaction with the service/provider.
-    // Do not trust a status supplied in the callback query string.
+    // This is Chapa's server callback. Verify the transaction here, but let
+    // the separate HTTPS return route handle browser/app navigation.
     const result = await paymentService.processPaymentResult(txRef);
-
-    const frontendUrl = process.env.FRONTEND_URL;
-
-    const mobileReturnUrl = process.env.MOBILE_RETURN_URL;
-
-    let destination;
-
-    if (mobileReturnUrl) {
-      destination = new URL(mobileReturnUrl);
-      destination.searchParams.set("tx_ref", txRef);
-      destination.searchParams.set(
-        "status",
-        result.needsManualRefund ? "review" : result.outcome || "pending",
-      );
-    } else {
-      if (!frontendUrl) {
-        throw new Error("FRONTEND_URL or MOBILE_RETURN_URL is not configured");
-      }
-
-      destination = new URL(frontendUrl);
-
-      if (result.needsManualRefund) {
-        destination.pathname = "/payment-pending";
-        destination.searchParams.set("status", "review");
-      } else if (result.outcome === "success") {
-        destination.pathname = "/payment-success";
-      } else if (result.outcome === "failed") {
-        destination.pathname = "/payment-failed";
-      } else {
-        destination.pathname = "/payment-pending";
-      }
-
-      destination.searchParams.set("tx_ref", txRef);
-    }
-
-    return res.redirect(destination.toString());
+    return res.status(200).json({
+      success: true,
+      message: "Chapa callback processed",
+      result,
+    });
   } catch (error) {
     console.error(
       "Chapa callback error:",
       error.response?.data || error.message || error,
     );
-
-    // A browser-facing callback should not expose internal service errors.
-    const frontendUrl = process.env.FRONTEND_URL;
-
-    if (frontendUrl) {
-      const destination = new URL("/payment-pending", frontendUrl);
-      destination.searchParams.set("status", "verification_error");
-
-      if (typeof req.query.trx_ref === "string") {
-        destination.searchParams.set("tx_ref", req.query.trx_ref);
-      } else if (typeof req.query.tx_ref === "string") {
-        destination.searchParams.set("tx_ref", req.query.tx_ref);
-      }
-
-      return res.redirect(destination.toString());
-    }
-
     return res.status(500).json({
       success: false,
       message: getPaymentErrorMessage(
@@ -199,6 +151,90 @@ const chapaCallbackController = async (req, res) => {
         "Failed to process Chapa callback",
       ),
     });
+  }
+};
+
+const chapaReturnController = async (req, res) => {
+  const txRef = req.query.trx_ref || req.query.tx_ref;
+  const returnToApp = req.query.return_to_app === "1";
+
+  try {
+    if (typeof txRef !== "string" || !txRef.trim()) {
+      return res.status(400).send("Missing payment reference.");
+    }
+
+    // Chapa's redirect is navigation only; confirm status with Chapa first.
+    const result = await paymentService.processPaymentResult(txRef);
+    const status = result.needsManualRefund
+      ? "review"
+      : result.outcome || "pending";
+
+    if (returnToApp) {
+      if (!process.env.MOBILE_RETURN_URL) {
+        throw new Error("MOBILE_RETURN_URL is not configured");
+      }
+
+      const destination = new URL(process.env.MOBILE_RETURN_URL);
+      if (destination.protocol !== "gym-mobile:") {
+        throw new Error("MOBILE_RETURN_URL must use the gym-mobile scheme");
+      }
+      destination.searchParams.set("tx_ref", txRef);
+      destination.searchParams.set("status", status);
+      return res.redirect(302, destination.toString());
+    }
+
+    if (!process.env.FRONTEND_URL) {
+      throw new Error("FRONTEND_URL is not configured");
+    }
+
+    const destination = new URL(process.env.FRONTEND_URL);
+    if (result.needsManualRefund || result.outcome === "pending") {
+      destination.pathname = "/payment-pending";
+      if (result.needsManualRefund) {
+        destination.searchParams.set("status", "review");
+      }
+    } else if (result.outcome === "success") {
+      destination.pathname = "/payment-success";
+    } else {
+      destination.pathname = "/payment-failed";
+    }
+    destination.searchParams.set("tx_ref", txRef);
+    return res.redirect(302, destination.toString());
+  } catch (error) {
+    console.error(
+      "Chapa return error:",
+      error.response?.data || error.message || error,
+    );
+
+    if (returnToApp && process.env.MOBILE_RETURN_URL) {
+      try {
+        const destination = new URL(process.env.MOBILE_RETURN_URL);
+        if (destination.protocol === "gym-mobile:") {
+          if (typeof txRef === "string") {
+            destination.searchParams.set("tx_ref", txRef);
+          }
+          destination.searchParams.set("status", "verification_error");
+          return res.redirect(302, destination.toString());
+        }
+      } catch {
+        // Fall through to the generic response when the configured app URL is invalid.
+      }
+    }
+
+    if (process.env.FRONTEND_URL) {
+      const destination = new URL("/payment-pending", process.env.FRONTEND_URL);
+      destination.searchParams.set("status", "verification_error");
+      if (typeof txRef === "string") {
+        destination.searchParams.set("tx_ref", txRef);
+      }
+      return res.redirect(302, destination.toString());
+    }
+
+    return res
+      .status(500)
+      .send(
+        "We could not verify this payment yet. Return to the app and check payment status.",
+      );
   }
 };
 
@@ -354,6 +390,7 @@ module.exports = {
   initializePaymentController,
   initializeTrainerSessionPaymentController,
   chapaCallbackController,
+  chapaReturnController,
   chapaWebhookController,
   verifyPaymentController,
   paymentHistoryController,

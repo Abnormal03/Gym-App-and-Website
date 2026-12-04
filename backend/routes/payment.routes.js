@@ -4,6 +4,7 @@ const {
   initializePaymentController,
   initializeTrainerSessionPaymentController,
   chapaCallbackController,
+  chapaReturnController,
   chapaWebhookController,
   verifyPaymentController,
   paymentHistoryController,
@@ -22,6 +23,7 @@ router.post(
 );
 
 router.get("/callback", chapaCallbackController);
+router.get("/return", chapaReturnController);
 
 router.post("/webhook", chapaWebhookController);
 

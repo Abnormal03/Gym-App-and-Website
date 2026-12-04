@@ -207,10 +207,7 @@ const initializePayment = async (bookingId, userId, options = {}) => {
     throw new Error("CHAPA_SECRET_KEY is missing");
   }
 
-  if (
-    !process.env.CHAPA_CALLBACK_URL ||
-    (!options.returnToApp && !process.env.CHAPA_RETURN_URL)
-  ) {
+  if (!process.env.CHAPA_CALLBACK_URL || !process.env.CHAPA_RETURN_URL) {
     throw new Error("Chapa callback and return URLs must be configured");
   }
 
@@ -222,6 +219,17 @@ const initializePayment = async (bookingId, userId, options = {}) => {
     typeof options.returnToApp !== "boolean"
   ) {
     throw new Error("Invalid payment return preference");
+  }
+
+  if (options.returnToApp === true) {
+    if (!process.env.MOBILE_RETURN_URL) {
+      throw new Error("MOBILE_RETURN_URL is required for mobile payments");
+    }
+
+    const mobileReturnUrl = new URL(process.env.MOBILE_RETURN_URL);
+    if (mobileReturnUrl.protocol !== "gym-mobile:") {
+      throw new Error("MOBILE_RETURN_URL must use the gym-mobile scheme");
+    }
   }
 
   await expireStale(prisma, { userId });
@@ -275,10 +283,33 @@ const initializePayment = async (bookingId, userId, options = {}) => {
 
   const txRef = `booking-${bookingId}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 
-  const returnUrl = options.returnToApp
-    ? new URL("gym-mobile://booking/confirmation")
-    : new URL(process.env.CHAPA_RETURN_URL);
+  const callbackUrl = new URL(process.env.CHAPA_CALLBACK_URL);
+  const returnUrl = new URL(process.env.CHAPA_RETURN_URL);
+
+  if (
+    !["http:", "https:"].includes(callbackUrl.protocol) ||
+    !["http:", "https:"].includes(returnUrl.protocol)
+  ) {
+    throw new Error("Chapa callback and return URLs must use HTTP or HTTPS");
+  }
+
+  if (callbackUrl.toString() === returnUrl.toString()) {
+    throw new Error("Chapa callback and return URLs must be different");
+  }
+
+  if (
+    process.env.NODE_ENV === "production" &&
+    (callbackUrl.protocol !== "https:" || returnUrl.protocol !== "https:")
+  ) {
+    throw new Error("Chapa callback and return URLs must use HTTPS in production");
+  }
+
   returnUrl.searchParams.set("tx_ref", txRef);
+  if (options.returnToApp === true) {
+    returnUrl.searchParams.set("return_to_app", "1");
+  } else {
+    returnUrl.searchParams.delete("return_to_app");
+  }
 
   let chapaResponse;
 
@@ -292,7 +323,7 @@ const initializePayment = async (bookingId, userId, options = {}) => {
         first_name: booking.user.name?.split(" ")[0] || "Member",
         last_name: booking.user.name?.split(" ").slice(1).join(" ") || "User",
         tx_ref: txRef,
-        callback_url: process.env.CHAPA_CALLBACK_URL,
+        callback_url: callbackUrl.toString(),
         return_url: returnUrl.toString(),
 
         customization: {
