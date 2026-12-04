@@ -62,8 +62,8 @@ staffResetPassword: (id) =>
 api.post(`/api/admin/staff/${id}/reset-password`),
 
 // Payout requests
-payouts: (status) =>
-api.get('/api/admin/payouts', clean({ status })),
+payouts: (status, gymId) =>
+api.get('/api/admin/payouts', clean({ status, gymId })),
 gymLedger: (gymId) => api.get('/api/admin/gym-ledger', { gymId }),
 requestGymPayout: (gymId) => api.post('/api/admin/payouts/request', { gymId }),
 
