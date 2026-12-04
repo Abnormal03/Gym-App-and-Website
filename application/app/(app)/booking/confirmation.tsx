@@ -184,7 +184,10 @@ export default function ConfirmationScreen() {
       onRetry={async () => {
         if (store.bookingId) {
           try {
-            const payment = await bookingService.initializePayment(store.bookingId);
+            const payment = await bookingService.initializePayment(
+              store.bookingId,
+              true,
+            );
             await store.updatePendingPayment({ txRef: payment.txRef, checkoutUrl: payment.checkoutUrl });
             stopPolling();
             router.replace("/booking/payment");
