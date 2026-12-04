@@ -163,12 +163,9 @@ const chapaReturnController = async (req, res) => {
       return res.status(400).send("Missing payment reference.");
     }
 
-    // Chapa's redirect is navigation only; confirm status with Chapa first.
-    const result = await paymentService.processPaymentResult(txRef);
-    const status = result.needsManualRefund
-      ? "review"
-      : result.outcome || "pending";
-
+    // Return mobile members to the app immediately. The confirmation screen
+    // verifies payment with the authenticated API and handles pending/review
+    // states, so a redirect never acts as proof of payment.
     if (returnToApp) {
       if (!process.env.MOBILE_RETURN_URL) {
         throw new Error("MOBILE_RETURN_URL is not configured");
@@ -179,9 +176,15 @@ const chapaReturnController = async (req, res) => {
         throw new Error("MOBILE_RETURN_URL must use the gym-mobile scheme");
       }
       destination.searchParams.set("tx_ref", txRef);
-      destination.searchParams.set("status", status);
+      destination.searchParams.set("status", "pending");
       return res.redirect(302, destination.toString());
     }
+
+    // Chapa's redirect is navigation only; confirm status with Chapa first.
+    const result = await paymentService.processPaymentResult(txRef);
+    const status = result.needsManualRefund
+      ? "review"
+      : result.outcome || "pending";
 
     if (!process.env.FRONTEND_URL) {
       throw new Error("FRONTEND_URL is not configured");
@@ -205,21 +208,6 @@ const chapaReturnController = async (req, res) => {
       "Chapa return error:",
       error.response?.data || error.message || error,
     );
-
-    if (returnToApp && process.env.MOBILE_RETURN_URL) {
-      try {
-        const destination = new URL(process.env.MOBILE_RETURN_URL);
-        if (destination.protocol === "gym-mobile:") {
-          if (typeof txRef === "string") {
-            destination.searchParams.set("tx_ref", txRef);
-          }
-          destination.searchParams.set("status", "verification_error");
-          return res.redirect(302, destination.toString());
-        }
-      } catch {
-        // Fall through to the generic response when the configured app URL is invalid.
-      }
-    }
 
     if (process.env.FRONTEND_URL) {
       const destination = new URL("/payment-pending", process.env.FRONTEND_URL);
