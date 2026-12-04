@@ -359,7 +359,8 @@ model OrderItem {
   providerPackageId Int?
   consultation      ConsultationAccess?
   earnings          Earning[]
-  gymLedgerEntries   GymLedgerEntry[]
+  gymLedgerEntries   GymLedgerEntry[]       @relation("GymLedgerSourceItem")
+  gymBookingLedger   GymLedgerEntry?         @relation("GymBookingLedger")
   order             Order                    @relation(fields: [orderId], references: [id])
   provider          Provider?                @relation(fields: [providerId], references: [id])
   providerPackage   ProviderPackage?         @relation(fields: [providerPackageId], references: [id])
@@ -606,13 +607,16 @@ model GymLedgerEntry {
   id Int @id @default(autoincrement())
   gymId Int
   orderItemId Int
+  bookingOrderItemId Int? @unique
   sessionId Int? @unique
   payoutRequestId Int?
   amount Decimal @db.Decimal(12, 2)
   status EarningStatus @default(AVAILABLE)
+  entryType GymLedgerEntryType @default(SESSION)
   createdAt DateTime @default(now())
   gym Gym @relation(fields: [gymId], references: [id])
-  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  orderItem OrderItem @relation("GymLedgerSourceItem", fields: [orderItemId], references: [id])
+  bookingOrderItem OrderItem? @relation("GymBookingLedger", fields: [bookingOrderItemId], references: [id])
   payoutRequest PayoutRequest? @relation(fields: [payoutRequestId], references: [id])
   session TrainingSession? @relation(fields: [sessionId], references: [id])
 
@@ -754,6 +758,12 @@ enum EarningStatus {
   AVAILABLE
   REQUESTED
   PAID
+}
+
+enum GymLedgerEntryType {
+  BOOKING
+  SESSION
+  CONSULTATION
 }
 
 enum PayoutStatus {

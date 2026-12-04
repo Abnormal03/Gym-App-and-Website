@@ -12,7 +12,7 @@ const {
 } = require("./bookingHelpers.service");
 const { getNumberSetting } = require("./platformSetting.service");
 const { ensureChatThread } = require("./chatThread.service");
-const { creditConsultationEarning } = require("./earning.service");
+const { creditConsultationEarning, creditGymBookingLedger } = require("./earning.service");
 const { addDays } = require("../utils/time");
 
 const CHAPA_BASE_URL = "https://api.chapa.co/v1";
@@ -974,6 +974,7 @@ const confirmOrderInTransaction = async (tx, booking, order, paidAt) => {
   }
 
   if (order) {
+    await creditGymBookingLedger(tx, order);
     await activateMemberPackage(tx, order, paidAt);
     await activateProviderPackagePurchases(tx, order, paidAt);
     await activateConsultations(tx, order, paidAt);

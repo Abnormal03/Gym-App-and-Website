@@ -64,8 +64,49 @@ async function creditSessionEarning(tx, sessionId) {
             status: 'AVAILABLE',
         },
     });
-    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: earningGymId, orderItemId: purchase.orderItemId, sessionId, amount: gymAmount, status: 'AVAILABLE' } });
+    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: earningGymId, orderItemId: purchase.orderItemId, sessionId, amount: gymAmount, status: 'AVAILABLE', entryType: 'SESSION' } });
     return earning;
+}
+
+/**
+ * Credit the full gym-booking line item when its order is successfully paid.
+ * This is independent of provider assignment and provider session completion.
+ * `bookingOrderItemId` makes this posting idempotent at the database level.
+ */
+async function creditGymBookingLedger(tx, order) {
+    if (!order || order.needsManualRefund) return [];
+
+    const items = await tx.orderItem.findMany({
+        where: { orderId: order.id, type: 'GYM_BOOKING' },
+        select: { id: true, amount: true },
+    });
+    const credited = [];
+
+    for (const item of items) {
+        const amount = Number(item.amount);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+
+        const existing = await tx.gymLedgerEntry.findUnique({
+            where: { bookingOrderItemId: item.id },
+        });
+        if (existing) {
+            credited.push(existing);
+            continue;
+        }
+
+        credited.push(await tx.gymLedgerEntry.create({
+            data: {
+                gymId: order.gymId,
+                orderItemId: item.id,
+                bookingOrderItemId: item.id,
+                amount,
+                status: 'AVAILABLE',
+                entryType: 'BOOKING',
+            },
+        }));
+    }
+
+    return credited;
 }
 
 /**
@@ -108,8 +149,8 @@ async function creditConsultationEarning(tx, orderItemId, providerId) {
         },
     });
     const gymAmount = Math.max(0, Number(item.amount) - providerAmount);
-    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: item.order.gymId, orderItemId: item.id, amount: gymAmount, status: 'AVAILABLE' } });
+    if (gymAmount > 0) await tx.gymLedgerEntry.create({ data: { gymId: item.order.gymId, orderItemId: item.id, amount: gymAmount, status: 'AVAILABLE', entryType: 'CONSULTATION' } });
     return earning;
 }
 
-module.exports = { creditSessionEarning, creditConsultationEarning };
+module.exports = { creditGymBookingLedger, creditSessionEarning, creditConsultationEarning };

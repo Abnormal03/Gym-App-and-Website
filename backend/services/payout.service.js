@@ -157,7 +157,7 @@ const getAdminPayouts = async (auth, { status, gymId }) => {
 
     const where = {
         gymId: { in: targetGymIds },
-        payoutRoute: 'GYM_ADMIN',
+        payeeType: 'GYM',
     };
 
     if (status) {
@@ -351,7 +351,7 @@ const requestGymPayout = async (auth, gymIdParam) => {
 const getGymLedger = async (auth, gymIdParam) => {
     const gymId = toId(gymIdParam, 'gymId');
     await assertAdminOwnsGym(auth.adminId, gymId);
-    const entries = await prisma.gymLedgerEntry.findMany({ where: { gymId }, include: { session: { select: { id: true, startsAt: true } }, payoutRequest: { select: { id: true, status: true } } }, orderBy: { createdAt: 'desc' } });
+    const entries = await prisma.gymLedgerEntry.findMany({ where: { gymId }, include: { session: { select: { id: true, startsAt: true } }, orderItem: { select: { id: true, label: true, type: true } }, payoutRequest: { select: { id: true, status: true } } }, orderBy: { createdAt: 'desc' } });
     const summary = { available: 0, requested: 0, paid: 0 };
     for (const row of entries) {
         const key = row.status === 'AVAILABLE' ? 'available' : row.status === 'REQUESTED' ? 'requested' : row.status === 'PAID' ? 'paid' : null;
