@@ -67,6 +67,87 @@ const getHttpStatus = (error) => {
   return 500;
 };
 
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (character) => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+
+const renderMobilePaymentReturn = (appUrl) => `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Return to Gym app</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        min-height: 100vh;
+        margin: 0;
+        padding: 24px;
+        display: grid;
+        place-items: center;
+        background: #f4f6fa;
+        color: #0f172a;
+        font: 16px/1.5 Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      main {
+        width: min(100%, 440px);
+        padding: 32px 24px;
+        border: 1px solid #e2e7f0;
+        border-radius: 20px;
+        background: #fff;
+        text-align: center;
+        box-shadow: 0 12px 36px rgba(15, 23, 42, .08);
+      }
+      .icon {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 18px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: #e6edff;
+        color: #1d4ed8;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+      p { margin: 12px 0 24px; color: #5b6577; }
+      a {
+        min-height: 54px;
+        padding: 14px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 14px;
+        background: #1d4ed8;
+        color: #fff;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      a:focus-visible { outline: 3px solid #93b4ff; outline-offset: 3px; }
+      .hint { margin: 18px 0 0; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="icon" aria-hidden="true">✓</div>
+      <h1>Continue in the Gym app</h1>
+      <p>Your payment status will be checked securely in the app.</p>
+      <a href="${escapeHtml(appUrl)}">Return to Gym app</a>
+      <p class="hint">If the app does not open, return to it manually and check your payment status.</p>
+    </main>
+  </body>
+</html>`;
+
 const initializePaymentController = async (req, res) => {
   try {
     const bookingId = Number(req.body?.bookingId);
@@ -177,7 +258,14 @@ const chapaReturnController = async (req, res) => {
       }
       destination.searchParams.set("tx_ref", txRef);
       destination.searchParams.set("status", "pending");
-      return res.redirect(302, destination.toString());
+      res.set({
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+      });
+      return res.status(200).type("html").send(
+        renderMobilePaymentReturn(destination.toString()),
+      );
     }
 
     // Chapa's redirect is navigation only; confirm status with Chapa first.
