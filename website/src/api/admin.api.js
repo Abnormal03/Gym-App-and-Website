@@ -65,7 +65,7 @@ api.post(`/api/admin/staff/${id}/reset-password`),
 payouts: (status, gymId) =>
 api.get('/api/admin/payouts', clean({ status, gymId })),
 gymLedger: (gymId) => api.get('/api/admin/gym-ledger', { gymId }),
-requestGymPayout: (gymId) => api.post('/api/admin/payouts/request', { gymId }),
+requestGymPayout: (body) => api.post('/api/admin/payouts/request', body),
 
 markPaid: (id, body) =>
 api.post(`/api/admin/payouts/${id}/mark-paid`, body),

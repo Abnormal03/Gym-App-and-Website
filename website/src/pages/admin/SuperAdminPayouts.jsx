@@ -14,11 +14,16 @@ import { SelectField, TextArea, TextField } from '../../components/common/Field'
 import { formatDate, formatMoney } from '../../utils/format';
 
 const TABS = [{ value: 'PENDING', label: 'Pending' }, { value: 'PAID', label: 'Paid' }, { value: 'REJECTED', label: 'Rejected' }];
-const METHODS = [{ value: 'BANK_TRANSFER', label: 'Bank transfer' }, { value: 'CASH', label: 'Cash' }, { value: 'OTHER', label: 'Other' }];
+const METHODS = [{ value: 'BANK_TRANSFER', label: 'Bank transfer' }, { value: 'TELEBIRR', label: 'Telebirr' }, { value: 'CASH', label: 'Cash' }, { value: 'OTHER', label: 'Other' }];
 const who = (p) => p.payeeType === 'GYM' ? `Gym ledger · ${p.gym?.name || `Gym ${p.gymId}`}` : p.provider?.name || `Provider #${p.providerId}`;
+const destination = (p) => p.payoutMethod === 'BANK_TRANSFER'
+  ? `Bank transfer · ${p.payoutBankName || 'Bank not listed'} · ${p.payoutAccountName || 'Name missing'} · ${p.payoutAccountNumber || 'Account missing'}`
+  : p.payoutMethod === 'TELEBIRR'
+    ? `Telebirr · ${p.payoutAccountName || 'Name missing'} · ${p.payoutAccountNumber || 'Phone missing'}`
+    : 'Legacy payout request';
 
 function PayoutDecision({ payout, reject, onClose, onDone }) {
-  const [method, setMethod] = useState('BANK_TRANSFER');
+  const [method, setMethod] = useState(payout.payoutMethod || 'BANK_TRANSFER');
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [chapaFee, setChapaFee] = useState('0');
@@ -35,6 +40,7 @@ function PayoutDecision({ payout, reject, onClose, onDone }) {
   return <Modal open onClose={onClose} title={`${reject ? 'Reject' : 'Pay'} ${who(payout)}`} size="sm" locked={pending} footer={<><Button variant="secondary" onClick={onClose} disabled={pending}>Cancel</Button><Button variant={reject ? 'danger' : 'brand'} onClick={submit} loading={pending}>{reject ? 'Reject request' : 'Record payment'}</Button></>}>
     <form onSubmit={submit} className="space-y-4">
       <p className="text-ink-600">Gross ledger amount: <strong>{formatMoney(payout.amount)}</strong> · SaaS fee: {formatMoney(payout.saasFeeAmount || 0)} · Net before Chapa: {formatMoney(payout.netAmount ?? payout.amount)}{payout.gym?.name ? ` · ${payout.gym.name}` : ''}</p>
+      {!reject && <div className="rounded-lg bg-ink-50 p-3 text-sm"><p className="font-medium">Requested destination</p><p>{destination(payout)}</p></div>}
       {reject ? <TextArea label="Reason" value={note} onChange={(e) => setNote(e.target.value)} required /> : <><SelectField label="Payment method" value={method} onChange={(e) => setMethod(e.target.value)} options={METHODS} /><TextField label="Reference" value={reference} onChange={(e) => setReference(e.target.value)} /><TextField label="Actual Chapa transfer charge (ETB)" type="number" min="0" step="0.01" value={chapaFee} onChange={(e) => setChapaFee(e.target.value)} hint="Enter the charge shown by Chapa, or 0 if no Chapa fee applied." /></>}
       {error && <p role="alert" className="text-sm text-red-600">{error.message}</p>}
     </form>
@@ -56,6 +62,7 @@ export default function SuperAdminPayouts() {
     { key: 'gym', header: 'Booking gym', render: (p) => p.gym?.name || `Gym ${p.gymId}` },
     { key: 'amount', header: 'Amount', sortValue: (p) => Number(p.amount), render: (p) => formatMoney(p.amount) },
     { key: 'netAmount', header: 'Net after fees', render: (p) => formatMoney(p.netAmount ?? p.amount) },
+    { key: 'destination', header: 'Requested payout destination', render: (p) => destination(p) },
     { key: 'chapaFee', header: 'Chapa fee', render: (p) => p.chapaFeeAmount == null ? 'Recorded at payout' : formatMoney(p.chapaFeeAmount) },
     { key: 'createdAt', header: 'Requested', render: (p) => formatDate(p.createdAt) },
     { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
