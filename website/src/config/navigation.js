@@ -66,5 +66,6 @@ export const SUPER_ADMIN_NAV = [
   { to: '/platform/payouts', label: 'Payout requests', icon: Wallet },
   { to: '/platform/refunds', label: 'Refund reviews', icon: ShieldCheck },
   { to: '/platform/video-reports', label: 'Video reports', icon: ShieldCheck },
+  { to: '/platform/community-reports', label: 'Community reports', icon: ShieldCheck },
   { to: '/platform/profile', label: 'Profile', icon: UserRound },
 ];

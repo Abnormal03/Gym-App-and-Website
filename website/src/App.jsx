@@ -47,6 +47,7 @@ import SuperAdminTrainerApplications from './pages/admin/SuperAdminTrainerApplic
 import SuperAdminRefunds from './pages/admin/SuperAdminRefunds';
 import SuperAdminProfile from './pages/admin/SuperAdminProfile';
 import SuperAdminVideoReports from './pages/admin/SuperAdminVideoReports';
+import SuperAdminCommunityReports from './pages/admin/SuperAdminCommunityReports';
 import { SUPER_ADMIN_NAV } from './config/navigation';
 
 import ProviderDashboard from './pages/provider/Dashboard';
@@ -155,6 +156,7 @@ export default function App() {
             <Route path="payouts" element={<SuperAdminPayouts />} />
             <Route path="refunds" element={<SuperAdminRefunds />} />
             <Route path="video-reports" element={<SuperAdminVideoReports />} />
+            <Route path="community-reports" element={<SuperAdminCommunityReports />} />
             <Route path="trainer-applications" element={<SuperAdminTrainerApplications />} />
             <Route path="profile" element={<SuperAdminProfile />} />
             <Route path="*" element={<NotFound />} />

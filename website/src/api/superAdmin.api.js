@@ -13,6 +13,8 @@ export const superAdminApi = {
   refundReviews: () => api.get('/api/super-admin/refund-reviews'),
   videoReports: (params = {}) => api.get('/api/super-admin/video-reports', params),
   resolveVideoReport: (id, body) => api.post(`/api/super-admin/video-reports/${id}/resolve`, body),
+  communityReports: (params = {}) => api.get('/api/super-admin/community-reports', params),
+  resolveCommunityReport: (id, body) => api.post(`/api/super-admin/community-reports/${id}/resolve`, body),
   confirmRefund: (orderId, refundReference) => api.post(`/api/super-admin/refund-reviews/${orderId}/confirm`, refundReference ? { refundReference } : {}),
   markPayoutPaid: (id, body) => api.post(`/api/super-admin/payouts/${id}/mark-paid`, body),
   rejectPayout: (id, body) => api.post(`/api/super-admin/payouts/${id}/reject`, body),
