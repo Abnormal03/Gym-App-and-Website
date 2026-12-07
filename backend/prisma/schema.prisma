@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -31,6 +32,10 @@ model User {
   sessions          TrainingSession[]
   badges            UserBadge[]
   preference        UserPreference?
+  communityPosts    CommunityPost[]
+  communityComments CommunityComment[]
+  communityLikes    CommunityPostLike[]
+  communityReports  CommunityReport[]
 }
 
 model UserPreference {
@@ -76,6 +81,7 @@ model SuperAdmin {
   providerDecisions ProviderApprovalAudit[]
   reviewedProviders Provider[] @relation("ProviderReviewedBy")
   videoReportsHandled VideoReport[] @relation("VideoReportHandledBy")
+  communityReportsHandled CommunityReport[] @relation("CommunityReportHandledBy")
 }
 
 model GymApprovalAudit {
@@ -514,6 +520,111 @@ model VideoReport {
   @@index([status, createdAt])
   @@index([targetType, providerId])
   @@index([targetType, messageId])
+}
+
+enum CommunityContentStatus {
+  VISIBLE
+  HIDDEN
+  REMOVED
+}
+
+enum CommunityReportStatus {
+  PENDING
+  DISMISSED
+  ACTIONED
+}
+
+enum CommunityReportReason {
+  SPAM
+  INAPPROPRIATE
+  MISLEADING
+  HARASSMENT
+  OTHER
+}
+
+model CommunityPost {
+  id          Int                   @id @default(autoincrement())
+  authorId    Int
+  text        String                @db.VarChar(2000)
+  status      CommunityContentStatus @default(VISIBLE)
+  hiddenAt    DateTime?
+  removedAt   DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  author      User                  @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  images      CommunityPostImage[]
+  likes       CommunityPostLike[]
+  comments    CommunityComment[]
+  reports     CommunityReport[]
+
+  @@index([status, createdAt, id])
+  @@index([authorId, createdAt])
+}
+
+model CommunityPostImage {
+  id        Int           @id @default(autoincrement())
+  postId    Int
+  url       String        @db.VarChar(2048)
+  position  Int
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, position])
+}
+
+model CommunityPostLike {
+  id        Int           @id @default(autoincrement())
+  postId    Int
+  userId    Int
+  createdAt DateTime      @default(now())
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt])
+}
+
+model CommunityComment {
+  id        Int                   @id @default(autoincrement())
+  postId    Int
+  authorId  Int
+  text      String                @db.VarChar(1000)
+  status    CommunityContentStatus @default(VISIBLE)
+  hiddenAt  DateTime?
+  removedAt DateTime?
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+  post      CommunityPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User                  @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  reports   CommunityReport[]
+
+  @@index([postId, status, createdAt, id])
+  @@index([authorId, createdAt])
+}
+
+model CommunityReport {
+  id                     Int                    @id @default(autoincrement())
+  postId                 Int?
+  commentId              Int?
+  reporterId             Int
+  reason                 CommunityReportReason
+  details                String?                @db.VarChar(1000)
+  status                 CommunityReportStatus  @default(PENDING)
+  resolutionAction       String?
+  resolutionNote         String?                @db.VarChar(1000)
+  handledBySuperAdminId  Int?
+  handledAt              DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  post                   CommunityPost?         @relation(fields: [postId], references: [id], onDelete: Restrict)
+  comment                CommunityComment?      @relation(fields: [commentId], references: [id], onDelete: Restrict)
+  reporter               User                   @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+  handledBySuperAdmin    SuperAdmin?            @relation("CommunityReportHandledBy", fields: [handledBySuperAdminId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([postId, reporterId, status])
+  @@index([commentId, reporterId, status])
+  @@unique([postId, reporterId], where: { postId: { not: null }, status: "PENDING" }, map: "CommunityReport_pending_post_reporter_key")
+  @@unique([commentId, reporterId], where: { commentId: { not: null }, status: "PENDING" }, map: "CommunityReport_pending_comment_reporter_key")
 }
 
 model Review {

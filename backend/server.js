@@ -34,6 +34,7 @@ const payoutRoutes = require("./routes/payout.routes.js");
 const chatRoutes = require("./routes/chat.routes.js");
 const trainerRoutes = require("./routes/trainer.routes.js");
 const messageRoutes = require("./routes/message.routes.js");
+const communityRoutes = require("./routes/community.routes.js");
 
 const { ensureThreadMembership } = require("./services/chatThread.service");
 const {
@@ -318,6 +319,7 @@ app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/chatbot", chatbotRoutes);
 app.use("/api/trainers", trainerRoutes);
 app.use("/api/messages", messageRoutes);
+app.use("/api/community", communityRoutes);
 
 // Health check
 app.get("/", (req, res) => {
