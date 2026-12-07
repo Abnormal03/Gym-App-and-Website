@@ -1,5 +1,4 @@
 #  Gym Management System
-# Gym Platform Demonstration
 
 ## Environments
 
