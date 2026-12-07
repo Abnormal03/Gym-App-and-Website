@@ -744,6 +744,10 @@ model PayoutRequest {
   chapaFeeAmount  Decimal?      @db.Decimal(12, 2)
   netAmount        Decimal       @default(0) @db.Decimal(12, 2)
   status           PayoutStatus  @default(PENDING)
+  payoutMethod     PayoutMethod?
+  payoutAccountName String?
+  payoutAccountNumber String?
+  payoutBankName   String?
   paidMethod       PayoutMethod?
   paidReference    String?
   note             String?
@@ -903,6 +907,7 @@ enum TrainerGymPartnershipStatus {
 enum PayoutMethod {
   CASH
   BANK_TRANSFER
+  TELEBIRR
   OTHER
 }
 

@@ -67,9 +67,35 @@ const getMyEarnings = async (auth) => {
     return { balances, ledger, payoutFeePolicy: await getPayoutFeePolicy() };
 };
 
-/** E-46: Provider requests payout of ALL available earnings for a gym */
-const requestPayout = async (auth, gymIdParam) => {
-    const gymId = toId(gymIdParam, 'gymId');
+const normalizePayoutDestination = (input) => {
+    const payoutMethod = input?.payoutMethod;
+    const payoutAccountName = typeof input?.payoutAccountName === 'string' ? input.payoutAccountName.trim() : '';
+    const payoutAccountNumber = typeof input?.payoutAccountNumber === 'string' ? input.payoutAccountNumber.trim() : '';
+    const payoutBankName = typeof input?.payoutBankName === 'string' ? input.payoutBankName.trim() : '';
+    if (!['BANK_TRANSFER', 'TELEBIRR'].includes(payoutMethod)) {
+        throw new AppError('VALIDATION', 'Choose bank transfer or Telebirr for the payout destination');
+    }
+    if (payoutAccountName.length < 2 || payoutAccountName.length > 120) {
+        throw new AppError('VALIDATION', 'Payout account name must be between 2 and 120 characters');
+    }
+    if (payoutAccountNumber.length < 4 || payoutAccountNumber.length > 80) {
+        throw new AppError('VALIDATION', 'Payout account number must be between 4 and 80 characters');
+    }
+    if (payoutMethod === 'BANK_TRANSFER' && (payoutBankName.length < 2 || payoutBankName.length > 120)) {
+        throw new AppError('VALIDATION', 'Bank name must be between 2 and 120 characters');
+    }
+    return {
+        payoutMethod,
+        payoutAccountName,
+        payoutAccountNumber,
+        payoutBankName: payoutMethod === 'BANK_TRANSFER' ? payoutBankName : null,
+    };
+};
+
+/** E-46: Provider requests ALL available earnings for a gym and supplies a payout destination */
+const requestPayout = async (auth, input) => {
+    const gymId = toId(input?.gymId, 'gymId');
+    const destination = normalizePayoutDestination(input);
     const providerId = auth.providerId;
 
     return prisma.$transaction(async (tx) => {
@@ -113,6 +139,7 @@ const requestPayout = async (auth, gymIdParam) => {
                 netAmount,
                 status: 'PENDING',
                 payoutRoute: 'SUPER_ADMIN',
+                ...destination,
             },
         });
 
@@ -191,7 +218,7 @@ const getAdminPayouts = async (auth, { status, gymId }) => {
 const markPayoutPaid = async (auth, payoutIdParam, { method, reference }) => {
     const payoutRequestId = toId(payoutIdParam, 'payoutRequestId');
 
-    const validMethods = ['CASH', 'BANK_TRANSFER', 'OTHER'];
+    const validMethods = ['CASH', 'BANK_TRANSFER', 'TELEBIRR', 'OTHER'];
     const chosenMethod = method && validMethods.includes(method) ? method : 'OTHER';
 
     return prisma.$transaction(async (tx) => {
@@ -305,10 +332,10 @@ const getSuperAdminPayouts = async ({ status }) => {
 
 const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, reference, note, chapaFeeAmount } = {}) => {
     const payoutRequestId = toId(payoutIdParam, 'payoutRequestId');
-    const validMethods = ['CASH', 'BANK_TRANSFER', 'OTHER'];
+    const validMethods = ['CASH', 'BANK_TRANSFER', 'TELEBIRR', 'OTHER'];
     return prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw`
-            SELECT "id", "status", "payoutRoute", "amount", "saasFeeAmount" FROM "PayoutRequest"
+            SELECT "id", "status", "payoutRoute", "amount", "saasFeeAmount", "payoutMethod" FROM "PayoutRequest"
             WHERE "id" = ${payoutRequestId} FOR UPDATE
         `;
         const locked = rows[0];
@@ -320,7 +347,7 @@ const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, r
         const updated = await tx.payoutRequest.update({
             where: { id: payoutRequestId },
             data: decision === 'PAID'
-                ? { status: 'PAID', chapaFeeAmount: actualChapaFee, netAmount: toMoney(Number(locked.amount) - Number(locked.saasFeeAmount) - actualChapaFee), paidMethod: validMethods.includes(method) ? method : 'OTHER', paidReference: reference || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId }
+                ? { status: 'PAID', chapaFeeAmount: actualChapaFee, netAmount: toMoney(Number(locked.amount) - Number(locked.saasFeeAmount) - actualChapaFee), paidMethod: validMethods.includes(method) ? method : (validMethods.includes(locked.payoutMethod) ? locked.payoutMethod : 'OTHER'), paidReference: reference || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId }
                 : { status: 'REJECTED', note: note || null, decidedAt: new Date(), decidedBySuperAdminId: auth.superAdminId },
         });
         await tx.earning.updateMany({
@@ -332,8 +359,9 @@ const decideSuperAdminPayout = async (auth, payoutIdParam, decision, { method, r
     });
 };
 
-const requestGymPayout = async (auth, gymIdParam) => {
-    const gymId = toId(gymIdParam, 'gymId');
+const requestGymPayout = async (auth, input) => {
+    const gymId = toId(input?.gymId, 'gymId');
+    const destination = normalizePayoutDestination(input);
     await assertAdminOwnsGym(auth.adminId, gymId);
     return prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT "id" FROM "Gym" WHERE "id" = ${gymId} FOR UPDATE`;
@@ -342,7 +370,7 @@ const requestGymPayout = async (auth, gymIdParam) => {
         if (amount <= 0) throw new AppError('BALANCE_TOO_LOW', 'No available gym ledger balance');
         const saasFeeAmount = await calculateSaasFee(amount);
         const netAmount = toMoney(amount - saasFeeAmount);
-        const request = await tx.payoutRequest.create({ data: { providerId: null, payeeType: 'GYM', gymId, amount, saasFeeAmount, netAmount, status: 'PENDING', payoutRoute: 'SUPER_ADMIN' } });
+        const request = await tx.payoutRequest.create({ data: { providerId: null, payeeType: 'GYM', gymId, amount, saasFeeAmount, netAmount, status: 'PENDING', payoutRoute: 'SUPER_ADMIN', ...destination } });
         await tx.gymLedgerEntry.updateMany({ where: { id: { in: available.map(row => row.id) } }, data: { status: 'REQUESTED', payoutRequestId: request.id } });
         return request;
     });
