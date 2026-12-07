@@ -29,6 +29,7 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="index" options={{ title: "Home", tabBarLabel: "Home" }} />
         <Tabs.Screen name="feed" options={{ title: "Feed", tabBarLabel: "Feed" }} />
+        <Tabs.Screen name="feed/new" options={{ href: null }} />
         <Tabs.Screen name="bookings" options={{ title: "My Bookings", tabBarLabel: "Bookings" }} />
         <Tabs.Screen name="chats" options={{ title: "Chats", tabBarLabel: "Chats" }} />
         <Tabs.Screen name="profile" options={{ title: "Profile", tabBarLabel: "Profile" }} />
@@ -65,6 +66,10 @@ function MemberTabBar({ state, descriptors, navigation }: any) {
     >
       {state.routes.map((route: any, index: number) => {
         const { options } = descriptors[route.key];
+        // The composer is a page opened from the feed, not a destination tab.
+        // The custom tab bar must filter it itself; href: null alone does not
+        // remove routes from the navigator state.
+        if (options.href === null || route.name === "feed/new" || route.name === "new") return null;
         const focused = state.index === index;
         const label = typeof options.tabBarLabel === "string"
           ? options.tabBarLabel
