@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { gymService } from '../services/gym.service';
 import { Gym } from '../types/gym.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 const GYM_LIST_CACHE_KEY = 'gyms:list';
 const GYM_COORDINATES_CACHE_KEY = 'gyms:coordinates:v1';
@@ -63,16 +64,6 @@ export const useGyms = () => {
   const requestOrder = useRef(0);
   const hasCachedGyms = useRef(false);
 
-  const getErrorMessage = (err: unknown): string => {
-    if (typeof err === 'string') return err;
-    if (err instanceof Error) return err.message;
-    if (err && typeof err === 'object' && 'message' in err) {
-      const message = (err as { message?: unknown }).message;
-      if (typeof message === 'string') return message;
-    }
-    return 'Something went wrong';
-  };
-
   useEffect(() => {
     if (!searchError || gyms.length === 0) return;
     const errorTimeout = setTimeout(() => setSearchError(null), 5000);
@@ -112,7 +103,9 @@ export const useGyms = () => {
         void AsyncStorage.setItem(GYM_LIST_CACHE_KEY, JSON.stringify(response)).catch(() => undefined);
       }
     } catch (err) {
-      if (requestId === requestOrder.current) setError(getErrorMessage(err));
+      if (requestId === requestOrder.current) {
+        setError(getUserErrorMessage(err, 'Gyms could not be loaded. Please try again.'));
+      }
     } finally {
       if (requestId === requestOrder.current) setLoading(false);
     }
@@ -125,7 +118,7 @@ export const useGyms = () => {
       const details = await gymService.getById(id);
       setGymDetails(details);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(getUserErrorMessage(err, 'Gym details could not be loaded. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -153,7 +146,9 @@ export const useGyms = () => {
       }
       if (byName.success && !byName.message) setGyms(byName.gyms);
     } catch (err) {
-      if (requestId === requestOrder.current) setSearchError(getErrorMessage(err));
+      if (requestId === requestOrder.current) {
+        setSearchError(getUserErrorMessage(err, 'Gym search could not be completed. Please try again.'));
+      }
     } finally {
       if (requestId === requestOrder.current) setSearching(false);
     }
@@ -294,8 +289,8 @@ export const useGyms = () => {
               ? 'Your browser could not determine your location. Check device location services and try again.'
               : code === 3
                 ? 'Location lookup timed out. Try again in a moment.'
-                : getErrorMessage(err)
-          : getErrorMessage(err);
+                : getUserErrorMessage(err, 'Nearby gyms could not be loaded. Please try again.')
+          : getUserErrorMessage(err, 'Nearby gyms could not be loaded. Please try again.');
         setNearMeError(message);
         setNearMe(false);
         setNearMeExpanded(false);

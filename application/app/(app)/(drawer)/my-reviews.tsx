@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text,
-  TouchableOpacity, View,
+  TouchableOpacity, View, Platform, useWindowDimensions,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -10,6 +10,8 @@ import { useTheme } from "../../../src/hooks/useTheme";
 import { reviewService } from "../../../src/services/review.service";
 import type { MemberReview } from "../../../src/types/review.types";
 import type { ThemePalette } from "../../../src/constants/colors";
+import { MemberAccountShell } from "../../../src/components/common/MemberAccountShell";
+import { getUserErrorMessage } from "../../../src/utils/apiError";
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString("en-ET", {
@@ -17,6 +19,8 @@ const formatDate = (value: string) =>
   });
 
 export default function MyReviewsScreen() {
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 1100;
   const router = useRouter();
   const { theme } = useTheme();
   const styles = createStyles(theme);
@@ -30,15 +34,16 @@ export default function MyReviewsScreen() {
     setError(null);
     try { setReviews(await reviewService.getMine()); }
     catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : String(requestError));
+      setError(getUserErrorMessage(requestError, "Your reviews could not be loaded. Please try again."));
     } finally { setLoading(false); setRefreshing(false); }
   }, []);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   return (
+    <MemberAccountShell section="reviews" title="My ratings and reviews" subtitle="Reviews you've submitted for completed sessions">
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
+      {!desktopWeb ? <View style={styles.header}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace("/(drawer)/(tabs)/profile")} style={styles.back}>
           <MaterialIcons name="arrow-back" size={22} color={theme.foreground} />
         </TouchableOpacity>
@@ -46,8 +51,8 @@ export default function MyReviewsScreen() {
           <Text style={styles.title}>My ratings and reviews</Text>
           <Text style={styles.subtitle}>Reviews you've submitted for completed sessions</Text>
         </View>
-      </View>
-      <ScrollView contentContainerStyle={styles.content} refreshControl={
+      </View> : null}
+      <ScrollView contentContainerStyle={[styles.content, desktopWeb && styles.desktopContent]} refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.primary} />
       }>
         {loading ? (
@@ -64,8 +69,10 @@ export default function MyReviewsScreen() {
             <Text style={styles.emptyTitle}>No reviews yet</Text>
             <Text style={styles.muted}>After a provider completes your session, leave a rating from My Sessions.</Text>
           </View>
-        ) : reviews.map((review) => (
-          <View key={review.id} style={styles.card}>
+        ) : (
+          <View style={desktopWeb ? styles.desktopReviewGrid : undefined}>
+            {reviews.map((review) => (
+          <View key={review.id} style={[styles.card, desktopWeb && styles.desktopCard]}>
             <View style={styles.providerRow}>
               <View style={styles.avatar}><Text style={styles.avatarText}>{review.provider.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</Text></View>
               <View style={styles.providerCopy}>
@@ -78,9 +85,12 @@ export default function MyReviewsScreen() {
             {review.comment ? <Text style={styles.comment}>{review.comment}</Text> : <Text style={styles.noComment}>No written comment</Text>}
             <Text style={styles.reviewDate}>Session {formatDate(review.session.startsAt)} · Reviewed {formatDate(review.createdAt)}</Text>
           </View>
-        ))}
+            ))}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
+    </MemberAccountShell>
   );
 }
 
@@ -92,6 +102,8 @@ const createStyles = (theme: ThemePalette) => StyleSheet.create({
   title: { color: theme.foreground, fontSize: 20, lineHeight: 24, fontWeight: "700" },
   subtitle: { color: theme.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
   content: { paddingHorizontal: 20, paddingTop: 0, paddingBottom: 32, flexGrow: 1, gap: 12 },
+  desktopContent: { paddingHorizontal: 0, paddingBottom: 32 },
+  desktopReviewGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 16 },
   state: { flex: 1, minHeight: 250, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 },
   muted: { color: theme.muted, textAlign: "center", lineHeight: 20 },
   error: { color: theme.error, textAlign: "center" },
@@ -99,6 +111,7 @@ const createStyles = (theme: ThemePalette) => StyleSheet.create({
   retry: { backgroundColor: theme.primary, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 },
   retryText: { color: "#FFFFFF", fontWeight: "700" },
   card: { padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.card },
+  desktopCard: { flexBasis: "48%", flexGrow: 1, minWidth: 320 },
   providerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: theme.soft },
   avatarText: { color: theme.primary, fontSize: 14, fontWeight: "600" },

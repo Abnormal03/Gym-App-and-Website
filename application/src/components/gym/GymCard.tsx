@@ -1,5 +1,5 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import type { PressableProps } from "react-native";
+import type { PressableProps, StyleProp, ViewStyle } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import type { Gym } from "../../types/gym.types";
 import type { ThemePalette } from "../../constants/colors";
@@ -8,6 +8,9 @@ interface Props {
   gym: Gym;
   theme: ThemePalette;
   onPress: PressableProps["onPress"];
+  containerStyle?: StyleProp<ViewStyle>;
+  wide?: boolean;
+  isDark?: boolean;
 }
 
 export function isGymTwentyFourSeven(gym: Pick<Gym, "openingTime" | "closingTime">) {
@@ -53,40 +56,47 @@ function getMonthlyPrice(gym: Gym) {
   return `ETB ${Number(monthlyPackage.price).toLocaleString("en-US")} / month`;
 }
 
-export function GymCard({ gym, theme, onPress }: Props) {
+export function GymCard({ gym, theme, onPress, containerStyle, wide = false, isDark }: Props) {
+  const darkTheme = isDark ?? theme.background === "#0B0F16";
   const isOpen = isGymOpenNow(gym);
   const monthlyPrice = getMonthlyPrice(gym);
   const amenities = gym.amenities?.filter(Boolean).slice(0, 3) ?? [];
   const photoUri = gym.photos?.find((photo) => typeof photo === "string" && photo.trim());
+  const badgeBg = darkTheme
+    ? isOpen ? "#063A2A" : "#4A1F1C"
+    : isOpen ? "#DDF5E8" : "#FDECEC";
+  const badgeText = darkTheme
+    ? isOpen ? "#57E6A3" : "#FF8278"
+    : isOpen ? "#13734B" : "#C62828";
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`View ${gym.name}, ${gym.address}`}
-      style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.pressable, containerStyle, pressed && styles.pressed]}
     >
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <View style={[styles.photoWrap, { backgroundColor: theme.skeleton }]}>
+      <View style={[styles.card, wide && styles.wideCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View style={[styles.photoWrap, wide && styles.widePhotoWrap, { backgroundColor: theme.skeleton }]}>
           {photoUri ? (
             <Image source={{ uri: photoUri }} style={styles.photo} resizeMode="cover" />
           ) : (
             <MaterialIcons name="fitness-center" size={28} color={theme.muted} />
           )}
-          <View style={[styles.openBadge, { backgroundColor: isOpen ? "#DDF5E8" : "#F1E5E5" }]}>
-            <Text style={[styles.openText, { color: isOpen ? "#13734B" : "#9A4141" }]}>
+          <View style={[styles.openBadge, wide && styles.wideOpenBadge, { backgroundColor: badgeBg }]}>
+            <Text style={[styles.openText, wide && styles.wideOpenText, { color: badgeText }]}>
               {isOpen ? "Open now" : "Closed"}
             </Text>
           </View>
         </View>
 
-        <View style={styles.cardInfo}>
-          <Text numberOfLines={1} style={[styles.gymName, { color: theme.foreground }]}>
+        <View style={[styles.cardInfo, wide && styles.wideCardInfo]}>
+          <Text numberOfLines={1} style={[styles.gymName, wide && styles.wideGymName, { color: theme.foreground }]}>
             {gym.name}
           </Text>
           <View style={styles.addressRow}>
             <MaterialIcons name="place" size={14} color={theme.muted} />
-            <Text numberOfLines={1} style={[styles.address, { color: theme.muted }]}>
+            <Text numberOfLines={1} style={[styles.address, wide && styles.wideAddress, { color: theme.muted }]}>
               {gym.address}
             </Text>
           </View>
@@ -94,8 +104,8 @@ export function GymCard({ gym, theme, onPress }: Props) {
           {amenities.length > 0 ? (
             <View style={styles.amenities}>
               {amenities.map((amenity) => (
-                <View key={amenity} style={[styles.amenityChip, { backgroundColor: `${theme.primary}16` }]}>
-                  <Text numberOfLines={1} style={[styles.amenityText, { color: theme.primary }]}>
+                <View key={amenity} style={[styles.amenityChip, wide && styles.wideAmenityChip, { backgroundColor: `${theme.primary}16` }]}>
+                  <Text numberOfLines={1} style={[styles.amenityText, wide && styles.wideAmenityText, { color: theme.primary }]}>
                     {amenity}
                   </Text>
                 </View>
@@ -103,12 +113,12 @@ export function GymCard({ gym, theme, onPress }: Props) {
             </View>
           ) : null}
 
-          <View style={[styles.cardFooter, { borderTopColor: theme.border }]}>
-            <Text style={[styles.capacity, { color: theme.muted }]}>
+          <View style={[styles.cardFooter, wide && styles.wideCardFooter, { borderTopColor: theme.border }]}>
+            <Text style={[styles.capacity, wide && styles.wideCapacity, { color: theme.muted }]}>
               Capacity {gym.capacity}
             </Text>
             {monthlyPrice ? (
-              <Text numberOfLines={1} style={[styles.price, { color: theme.primary }]}>
+              <Text numberOfLines={1} style={[styles.price, wide && styles.widePrice, { color: theme.primary }]}>
                 {monthlyPrice}
               </Text>
             ) : null}
@@ -127,12 +137,14 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
   },
+  wideCard: { flex: 1 },
   photoWrap: {
     height: 164,
     position: "relative",
     alignItems: "center",
     justifyContent: "center",
   },
+  widePhotoWrap: { height: 176 },
   photo: { width: "100%", height: "100%" },
   openBadge: {
     position: "absolute",
@@ -142,14 +154,21 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 18,
   },
+  wideOpenBadge: { top: 12, left: 12, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 16 },
   openText: { fontSize: 13, fontWeight: "600" },
+  wideOpenText: { fontSize: 12 },
   cardInfo: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
+  wideCardInfo: { flex: 1, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 4 },
   gymName: { fontSize: 18, lineHeight: 24, fontWeight: "700" },
-  addressRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 },
+  wideGymName: { fontSize: 17, lineHeight: 23 },
+  addressRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 },
   address: { flex: 1, fontSize: 14, lineHeight: 19 },
-  amenities: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+  wideAddress: { fontSize: 13, lineHeight: 18 },
+  amenities: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
   amenityChip: { maxWidth: "48%", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
+  wideAmenityChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 14 },
   amenityText: { fontSize: 13, fontWeight: "500" },
+  wideAmenityText: { fontSize: 12 },
   cardFooter: {
     minHeight: 44,
     marginTop: 12,
@@ -159,6 +178,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
+  wideCardFooter: { minHeight: 44, marginTop: "auto" as any, paddingTop: 4 },
   capacity: { fontSize: 14 },
+  wideCapacity: { fontSize: 13 },
   price: { flexShrink: 1, fontSize: 14, fontWeight: "700", textAlign: "right" },
+  widePrice: { fontSize: 13 },
 });

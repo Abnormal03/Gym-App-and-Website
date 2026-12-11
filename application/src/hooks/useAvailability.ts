@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { gymService } from '../services/gym.service';
 import { Availability } from '../types/gym.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useAvailability = (gymId: number) => {
   const [availability, setAvailability] = useState<Availability | null>(null);
@@ -15,8 +16,7 @@ export const useAvailability = (gymId: number) => {
       const data = await gymService.getAvailability(gymId, slotStart, slotEnd);
       setAvailability(data);
     } catch (err: any) {
-      console.log("Availability Check Error: ",err?.message || err as string)
-      setError(err?.message || err as string || "unable to check availability");
+      setError(getUserErrorMessage(err, 'Availability could not be checked. Please try again.'));
     } finally {
       setLoading(false);
     }

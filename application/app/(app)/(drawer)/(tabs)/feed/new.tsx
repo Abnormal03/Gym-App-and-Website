@@ -8,17 +8,7 @@ import { useAuthStore } from "../../../../../src/store/auth.store";
 import { communityService } from "../../../../../src/services/community.service";
 import { imageUploadServices } from "../../../../../src/services/imageUpload.service";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-const messageOf = (error: unknown) => {
-  if (typeof error === "string") return error;
-  if (error instanceof Error && error.message) return error.message;
-  if (error && typeof error === "object" && "response" in error) {
-    const response = (error as { response?: { data?: { message?: string; error?: string } } }).response;
-    if (response?.data?.message) return response.data.message;
-    if (response?.data?.error) return response.data.error;
-  }
-  return "Something went wrong. Please try again.";
-};
+import { getUserErrorMessage } from "../../../../../src/utils/apiError";
 
 export default function NewCommunityPostScreen() {
   const router = useRouter();
@@ -53,7 +43,7 @@ export default function NewCommunityPostScreen() {
       if (editId) await communityService.updatePost(editId, text, [...imageUrls, ...uploaded]);
       else await communityService.createPost(text, [...imageUrls, ...uploaded]);
       router.replace("/(app)/(drawer)/(tabs)/feed");
-    } catch (error) { setFeedback(`Your post could not be ${editId ? "updated" : "shared"}. ${messageOf(error)}`); }
+    } catch (error) { setFeedback(`Your post could not be ${editId ? "updated" : "shared"}. ${getUserErrorMessage(error, "Please try again.")}`); }
     finally { setSaving(false); }
   };
 

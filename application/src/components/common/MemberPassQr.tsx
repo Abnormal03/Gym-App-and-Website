@@ -14,6 +14,7 @@ import {
   MemberCheckInPass,
 } from "../../services/checkIn.service";
 import type { ThemePalette } from "../../constants/colors";
+import { getUserErrorMessage } from "../../utils/apiError";
 
 type Props = {
   gymId: number;
@@ -98,11 +99,7 @@ export function MemberPassQr({ gymId, slotStart, slotEnd, theme }: Props) {
       } else {
         setPass(null);
       }
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to load your check-in pass.",
-      );
+      setError(getUserErrorMessage(requestError, "Your check-in pass could not be loaded. Please try again."));
       setLoading(false);
       timeoutRef.current = setTimeout(() => void refresh(), 30_000);
     }

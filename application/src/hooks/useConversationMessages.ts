@@ -4,16 +4,11 @@ import { conversationService } from "../services/conversation.service";
 import { ChatMessage } from "../types/chat.types";
 import { useAuthStore } from "../store/auth.store";
 import { io } from "socket.io-client";
-import { BASE_URL } from "../services/localBaseUrl";
+import { Platform } from "react-native";
+import { BASE_URL, usesWebCookieSession } from "../services/localBaseUrl";
+import { getUserErrorMessage } from "../utils/apiError";
 
 const PAGE_SIZE = 30;
-
-const getErrorMessage = (error: unknown, fallback: string) =>
-  typeof error === "string"
-    ? error
-    : error instanceof Error
-      ? error.message
-      : fallback;
 
 const mergeMessages = (existing: ChatMessage[], incoming: ChatMessage[]) => {
   const messagesById = new Map<string, ChatMessage>();
@@ -43,6 +38,7 @@ export const useConversationMessages = (conversationId: string | null) => {
   const [sendError, setSendError] = useState<string | null>(null);
   const conversationVersion = useRef(0);
   const messagesRef = useRef<ChatMessage[]>([]);
+  const pollingRef = useRef(false);
 
   const applyMessages = useCallback((next: ChatMessage[]) => {
     messagesRef.current = next;
@@ -75,7 +71,7 @@ export const useConversationMessages = (conversationId: string | null) => {
         void conversationService.markRead(conversationId).catch(() => undefined);
       } catch (loadError) {
         if (requestVersion !== conversationVersion.current) return;
-        setError(getErrorMessage(loadError, "Unable to load messages."));
+        setError(getUserErrorMessage(loadError, "Messages could not be loaded. Please try again."));
       } finally {
         if (requestVersion === conversationVersion.current) {
           setLoading(false);
@@ -124,6 +120,34 @@ export const useConversationMessages = (conversationId: string | null) => {
   }, [cacheKey, conversationId, loadPage]);
 
   useEffect(() => {
+    if (Platform.OS === "web" && usesWebCookieSession) {
+      if (!conversationId) return;
+      let active = true;
+      const threadId = conversationId;
+      const poll = async () => {
+        if (!active || pollingRef.current) return;
+        pollingRef.current = true;
+        const requestVersion = conversationVersion.current;
+        try {
+          const page = await conversationService.getMessages(threadId, { limit: PAGE_SIZE });
+          if (!active || requestVersion !== conversationVersion.current) return;
+          applyMessages(mergeMessages(messagesRef.current, page.messages));
+          setNextCursor(page.nextCursor);
+          void conversationService.markRead(threadId).catch(() => undefined);
+        } catch (pollError) {
+          if (active && requestVersion === conversationVersion.current) {
+            setError(getUserErrorMessage(pollError, "Messages could not be refreshed. Please try again."));
+          }
+        } finally {
+          pollingRef.current = false;
+        }
+      };
+      const interval = setInterval(() => void poll(), 5000);
+      return () => {
+        active = false;
+        clearInterval(interval);
+      };
+    }
     if (!conversationId || !token) return;
     const threadId = Number(conversationId);
     if (!Number.isSafeInteger(threadId) || threadId <= 0) return;
@@ -200,7 +224,7 @@ export const useConversationMessages = (conversationId: string | null) => {
       setNextCursor(page.nextCursor);
     } catch (loadError) {
       if (requestVersion !== conversationVersion.current) return;
-      setError(getErrorMessage(loadError, "Unable to load older messages."));
+      setError(getUserErrorMessage(loadError, "Older messages could not be loaded. Please try again."));
     } finally {
       if (requestVersion === conversationVersion.current) setLoadingOlder(false);
     }
@@ -221,7 +245,7 @@ export const useConversationMessages = (conversationId: string | null) => {
       return true;
     } catch (sendFailure) {
       if (requestVersion !== conversationVersion.current) return false;
-      setSendError(getErrorMessage(sendFailure, "Unable to send this message."));
+      setSendError(getUserErrorMessage(sendFailure, "This message could not be sent. Please try again."));
       return false;
     } finally {
       if (requestVersion === conversationVersion.current) setSending(false);
@@ -240,7 +264,7 @@ export const useConversationMessages = (conversationId: string | null) => {
       return true;
     } catch (sendFailure) {
       if (requestVersion !== conversationVersion.current) return false;
-      setSendError(getErrorMessage(sendFailure, 'Unable to share this video.'));
+      setSendError(getUserErrorMessage(sendFailure, 'This video could not be shared. Please try again.'));
       return false;
     } finally {
       if (requestVersion === conversationVersion.current) setSending(false);
@@ -256,7 +280,7 @@ export const useConversationMessages = (conversationId: string | null) => {
       applyMessages(mergeMessages(messagesRef.current, [updated]));
       return true;
     } catch (failure) {
-      setSendError(getErrorMessage(failure, "Unable to edit this message."));
+      setSendError(getUserErrorMessage(failure, "This message could not be edited. Please try again."));
       return false;
     } finally {
       setSending(false);
@@ -272,7 +296,7 @@ export const useConversationMessages = (conversationId: string | null) => {
       applyMessages(mergeMessages(messagesRef.current, [updated]));
       return true;
     } catch (failure) {
-      setSendError(getErrorMessage(failure, "Unable to delete this message."));
+      setSendError(getUserErrorMessage(failure, "This message could not be deleted. Please try again."));
       return false;
     } finally {
       setSending(false);

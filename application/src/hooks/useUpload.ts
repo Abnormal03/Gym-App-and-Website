@@ -3,6 +3,7 @@ import { SelectedImage } from "../types/image.types";
 import { imageUploadServices } from "../services/imageUpload.service";
 import { useProfile } from "./useProfile";
 import { useAuthStore } from "../store/auth.store";
+import { getUserErrorMessage } from "../utils/apiError";
 
 export const useUpload = ()=>{
     const [uploading, setUploading] = useState(false);
@@ -43,7 +44,7 @@ export const useUpload = ()=>{
             setSuccess("Successfully uploaded.");
             return true;
         } catch (error: unknown) {
-            setError(error instanceof Error ? error.message : "Failed to upload image.");
+            setError(getUserErrorMessage(error, "Your profile photo could not be uploaded. Please try again."));
             return false;
         } finally {
             setUploading(false);

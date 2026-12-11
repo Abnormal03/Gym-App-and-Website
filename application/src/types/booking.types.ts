@@ -18,6 +18,8 @@ export interface CheckoutRequest {
   consultation?: { consultantId?: number; assignmentToken?: string };
   /** Use the app's registered deep link for Chapa's post-payment return. */
   returnToApp?: boolean;
+  /** Return browser checkout to the configured member web app after server verification. */
+  returnToMemberWeb?: boolean;
   /** Amount shown from the latest quote; backend re-prices and rejects mismatches. */
   expectedTotal?: number;
 }

@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { VideoEmbed } from '../../src/components/videos/VideoEmbed';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/hooks/useTheme';
@@ -11,6 +11,7 @@ import { providerService } from '../../src/services/provider.service';
 import { conversationService } from '../../src/services/conversation.service';
 import { youtubeEmbedUrl } from '../../src/utils/youtube';
 import { BASE_URL } from '../../src/services/localBaseUrl';
+import { getUserErrorMessage } from '../../src/utils/apiError';
 
 export default function VideoPlayerScreen() {
   const params = useLocalSearchParams<{ url?: string; title?: string; note?: string; sender?: string; providerId?: string; threadId?: string; messageId?: string; reportTarget?: string }>();
@@ -38,31 +39,21 @@ export default function VideoPlayerScreen() {
       }
       Alert.alert('Report sent', 'An admin will review this video.');
     } catch (failure) {
-      Alert.alert('Unable to report video', failure instanceof Error ? failure.message : 'Please try again.');
+      Alert.alert('Unable to report video', getUserErrorMessage(failure, 'The video could not be reported. Please try again.'));
     }
   };
 
   return <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
     <ScreenHeader title="Video" subtitle={isChatVideo ? 'Shared in chat' : 'Provider intro'} />
     <View style={styles.playerFrame}>
-      {embed ? <WebView
-        style={styles.webview}
-        allowsFullscreenVideo
-        mediaPlaybackRequiresUserAction
-        javaScriptEnabled
-        onError={() => setUnavailable(true)}
-        onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setUnavailable(true); }}
-        domStorageEnabled
-        setSupportMultipleWindows={false}
-        source={{ uri: embed, ...(youtubeReferer ? { headers: { Referer: youtubeReferer } } : {}) }}
-      /> : <View style={styles.broken}><Ionicons name="videocam-off-outline" size={38} color="#98a2b3" /><Text style={styles.brokenText}>This video is unavailable</Text></View>}
+      {embed ? <VideoEmbed uri={embed} referer={youtubeReferer} onError={() => setUnavailable(true)} /> : <View style={styles.broken}><Ionicons name="videocam-off-outline" size={38} color="#98a2b3" /><Text style={styles.brokenText}>This video is unavailable</Text></View>}
     </View>
     <View style={styles.content}>
       <Text style={[styles.title, { color: theme.foreground }]}>{params.title || 'YouTube video'}</Text>
       <Text style={[styles.subtitle, { color: theme.muted }]}>{isChatVideo ? `Shared by ${params.sender || 'your provider'}` : 'Provider intro video'}</Text>
       {params.note ? <View style={[styles.note, { backgroundColor: theme.card, borderColor: theme.border }]}><Text style={[styles.noteLabel, { color: theme.muted }]}>NOTE</Text><Text style={{ color: theme.foreground }}>{params.note}</Text></View> : null}
       {unavailable ? <Text style={[styles.unavailable, { color: theme.muted }]}>This video may have been removed or restricted. Try the original YouTube link.</Text> : null}
-      <Pressable onPress={() => void Linking.openURL(url).catch(() => Alert.alert('Unable to open link'))} style={[styles.action, { borderColor: theme.border, backgroundColor: theme.card }]}>
+      <Pressable onPress={() => void Linking.openURL(url).catch((error: unknown) => Alert.alert('Unable to open link', getUserErrorMessage(error, 'The original video link could not be opened. Please try again.')))} style={[styles.action, { borderColor: theme.border, backgroundColor: theme.card }]}>
         <Ionicons name="link-outline" size={20} color={theme.foreground} /><Text style={[styles.actionText, { color: theme.foreground }]}>Open original link</Text>
       </Pressable>
       <Pressable onPress={() => setReportOpen(true)} style={styles.report}><Text style={{ color: theme.error, fontWeight: '600' }}>Report video</Text></Pressable>

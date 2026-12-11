@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 import {
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,10 +28,14 @@ type FilterChipProps = {
   icon?: ComponentProps<typeof MaterialIcons>["name"];
   selected: boolean;
   disabled?: boolean;
+  large?: boolean;
+  compact?: boolean;
   onPress: () => void;
 };
 
-function FilterChip({ label, icon, selected, disabled, onPress }: FilterChipProps) {
+const MIN_WEB_GYM_CARD_WIDTH = 320;
+
+function FilterChip({ label, icon, selected, disabled, large = false, onPress }: FilterChipProps) {
   const { theme } = useTheme();
   return (
     <Pressable
@@ -39,6 +45,7 @@ function FilterChip({ label, icon, selected, disabled, onPress }: FilterChipProp
       onPress={onPress}
       style={[
         styles.filterChip,
+        large && styles.largeFilterChip,
         {
           backgroundColor: selected ? theme.primary : theme.card,
           borderColor: selected ? theme.primary : theme.border,
@@ -47,9 +54,9 @@ function FilterChip({ label, icon, selected, disabled, onPress }: FilterChipProp
       ]}
     >
       {icon ? (
-        <MaterialIcons name={icon} size={14} color={selected ? "#FFFFFF" : theme.foreground} />
+        <MaterialIcons name={icon} size={large ? 16 : 14} color={selected ? "#FFFFFF" : theme.foreground} />
       ) : null}
-      <Text style={[styles.filterLabel, { color: selected ? "#FFFFFF" : theme.foreground }]}>
+      <Text style={[styles.filterLabel, large && styles.largeFilterLabel, { color: selected ? "#FFFFFF" : theme.foreground }]}>
         {label}
       </Text>
     </Pressable>
@@ -57,14 +64,34 @@ function FilterChip({ label, icon, selected, disabled, onPress }: FilterChipProp
 }
 
 export function HomeScreen() {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const isWeb = Platform.OS === "web";
+  const isDesktop = Platform.OS === "web" && windowWidth >= 1100;
+  const gymGridGap = isDesktop ? 20 : 16;
+  const gymGridWidth = Math.max(
+    0,
+    Math.min(windowWidth, 1960) - (isDesktop ? 64 : 40),
+  );
+  const gymColumnCount = isWeb
+    ? Math.max(
+        1,
+        Math.floor((gymGridWidth + gymGridGap) / (MIN_WEB_GYM_CARD_WIDTH + gymGridGap)),
+      )
+    : 1;
+  const gymCardWidth =
+    (gymGridWidth - gymGridGap * (gymColumnCount - 1)) / gymColumnCount;
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const [search, setSearch] = useState("");
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [allDayOnly, setAllDayOnly] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(isDesktop);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
+  useEffect(() => {
+    setShowAll(isDesktop);
+  }, [isDesktop]);
 
   const {
     getGyms,
@@ -109,7 +136,7 @@ export function HomeScreen() {
   );
 
   const submitSearch = async () => {
-    setShowAll(false);
+    if (!isDesktop) setShowAll(false);
     if (!search.trim()) {
       await getGyms();
       return;
@@ -118,7 +145,7 @@ export function HomeScreen() {
   };
 
   const toggleNearMe = async () => {
-    setShowAll(false);
+    if (!isDesktop) setShowAll(false);
     if (nearMe) {
       setSearch("");
       await getGyms();
@@ -136,9 +163,15 @@ export function HomeScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: theme.background }]}>
-      <View style={styles.viewport}>
+      <View
+        style={[
+          styles.viewport,
+          isWeb && styles.webViewport,
+          isDesktop && styles.desktopViewport,
+        ]}
+      >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, isDesktop && styles.desktopContent]}
           refreshControl={
             <RefreshControl
               refreshing={loading || nearMeLoading}
@@ -149,25 +182,32 @@ export function HomeScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <TabPageHeader
-            eyebrow={`Good day, ${firstName}`}
-            title="Find your gym"
-            horizontalPadding={0}
-            bottomSpacing={19}
-            rightElement={(
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open your profile"
-                onPress={() => router.push("/(drawer)/(tabs)/profile")}
-                style={[styles.profileButton, { backgroundColor: `${theme.primary}18` }]}
-              >
-                {user?.photoUrl ? <Image source={{ uri: user.photoUrl }} style={styles.profilePhoto} /> : <Text style={[styles.profileInitials, { color: theme.primary }]}>{initials}</Text>}
-              </Pressable>
-            )}
-          />
+          {isDesktop ? (
+            <View style={styles.desktopPageHeading}>
+              <Text style={[styles.desktopEyebrow, { color: theme.muted }]}>Good day, {firstName}</Text>
+              <Text style={[styles.desktopTitle, { color: theme.foreground }]}>Find your gym</Text>
+            </View>
+          ) : (
+            <TabPageHeader
+              eyebrow={`Good day, ${firstName}`}
+              title="Find your gym"
+              horizontalPadding={0}
+              bottomSpacing={19}
+              rightElement={(
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open your profile"
+                  onPress={() => router.push("/(drawer)/(tabs)/profile")}
+                  style={[styles.profileButton, { backgroundColor: `${theme.primary}18` }]}
+                >
+                  {user?.photoUrl ? <Image source={{ uri: user.photoUrl }} style={styles.profilePhoto} /> : <Text style={[styles.profileInitials, { color: theme.primary }]}>{initials}</Text>}
+                </Pressable>
+              )}
+            />
+          )}
 
-          <View style={styles.searchRow}>
-            <View style={[styles.searchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={[styles.searchRow, isDesktop && styles.desktopSearchRow]}>
+            <View style={[styles.searchBox, isDesktop && styles.desktopSearchBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
               <MaterialIcons name="search" size={20} color={theme.muted} />
               <TextInput
                 accessibilityLabel="Search gyms or areas"
@@ -177,14 +217,14 @@ export function HomeScreen() {
                 onChangeText={setSearch}
                 onSubmitEditing={() => void submitSearch()}
                 returnKeyType="search"
-                style={[styles.searchInput, { color: theme.foreground }]}
+                style={[styles.searchInput, isDesktop && styles.desktopSearchInput, { color: theme.foreground }]}
               />
             </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open gym filters"
               onPress={() => setFilterSheetOpen(true)}
-              style={[styles.filterButton, { backgroundColor: theme.primary }]}
+              style={[styles.filterButton, isDesktop && styles.desktopFilterButton, { backgroundColor: theme.primary }]}
             >
               <MaterialIcons name="tune" size={20} color="#FFFFFF" />
             </Pressable>
@@ -192,30 +232,33 @@ export function HomeScreen() {
 
           <ScrollView
             horizontal
-            contentContainerStyle={styles.quickFilters}
+            contentContainerStyle={[styles.quickFilters, isDesktop && styles.desktopQuickFilters]}
             showsHorizontalScrollIndicator={false}
           >
             <FilterChip
               label="Near me"
               icon="place"
+              large={isDesktop}
               selected={nearMe}
               disabled={nearMeLoading}
               onPress={() => void toggleNearMe()}
             />
             <FilterChip
               label="Open now"
+              large={isDesktop}
               selected={openNowOnly}
               onPress={() => {
                 setOpenNowOnly((value) => !value);
-                setShowAll(false);
+                if (!isDesktop) setShowAll(false);
               }}
             />
             <FilterChip
               label="24/7"
+              large={isDesktop}
               selected={allDayOnly}
               onPress={() => {
                 setAllDayOnly((value) => !value);
-                setShowAll(false);
+                if (!isDesktop) setShowAll(false);
               }}
             />
           </ScrollView>
@@ -226,15 +269,15 @@ export function HomeScreen() {
             </Text>
           ) : null}
 
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.foreground }]}>Nearby gyms</Text>
+          <View style={[styles.sectionHeader, isDesktop && styles.desktopSectionHeader]}>
+            <Text style={[styles.sectionTitle, isDesktop && styles.desktopSectionTitle, { color: theme.foreground }]}>Nearby gyms</Text>
             {filteredCount > 3 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setShowAll((value) => !value)}
                 hitSlop={8}
               >
-                <Text style={[styles.seeAll, { color: theme.primary }]}>
+                <Text style={[styles.seeAll, isDesktop && styles.desktopSeeAll, { color: theme.primary }]}>
                   {showAll ? "Show less" : "See all"}
                 </Text>
               </Pressable>
@@ -244,13 +287,22 @@ export function HomeScreen() {
           {loading && gyms.length === 0 ? (
             <SkeletonList theme={theme} />
           ) : visibleGyms.length > 0 ? (
-            <View style={styles.gymList}>
+            <View
+              style={[
+                styles.gymList,
+                isWeb && styles.webGymList,
+                isDesktop && styles.desktopGymList,
+              ]}
+            >
               {visibleGyms.map((gym) => (
                 <GymCard
                   key={gym.id}
                   gym={gym}
                   theme={theme}
+                  isDark={isDark}
                   onPress={() => router.push(`/gym/${gym.id}`)}
+                  containerStyle={isWeb ? { width: gymCardWidth } : undefined}
+                  wide={isDesktop}
                 />
               ))}
             </View>
@@ -336,22 +388,45 @@ export function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   viewport: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
+  webViewport: { maxWidth: 1960 },
+  desktopViewport: { maxWidth: 1960, paddingHorizontal: 32 },
   content: { paddingHorizontal: 20, paddingTop: 0, paddingBottom: 112 },
+  desktopContent: { paddingHorizontal: 0, paddingTop: 28, paddingBottom: 64 },
+  desktopPageHeading: { marginBottom: 20 },
+  desktopEyebrow: { fontSize: 14, lineHeight: 20, fontWeight: "500" },
+  desktopTitle: { fontSize: 34, lineHeight: 42, fontWeight: "800", letterSpacing: -0.6 },
   profileButton: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   profilePhoto: { width: "100%", height: "100%" },
   profileInitials: { fontSize: 16, fontWeight: "700" },
   searchRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  desktopSearchRow: {
+    width: "100%",
+    maxWidth: 680,
+    alignSelf: "flex-start",
+    gap: 12,
+  },
   searchBox: { flex: 1, height: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 15, borderWidth: 1, borderRadius: 14 },
+  desktopSearchBox: { height: 48, paddingHorizontal: 16, gap: 10, borderRadius: 14 },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 0 },
+  desktopSearchInput: { fontSize: 15 },
   filterButton: { width: 44, height: 44, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  desktopFilterButton: { width: 48, height: 48, borderRadius: 14 },
   quickFilters: { gap: 8, paddingVertical: 14 },
+  desktopQuickFilters: { gap: 10, paddingVertical: 16 },
   filterChip: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 15, borderWidth: 1, borderRadius: 22 },
+  largeFilterChip: { minHeight: 38, paddingHorizontal: 16, borderRadius: 20, gap: 6 },
   filterLabel: { fontSize: 14, fontWeight: "600" },
+  largeFilterLabel: { fontSize: 14 },
   inlineError: { fontSize: 11, marginTop: 1, marginBottom: 8 },
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 5, marginBottom: 12 },
+  desktopSectionHeader: { marginTop: 8, marginBottom: 16 },
   sectionTitle: { fontSize: 19, lineHeight: 25, fontWeight: "700" },
+  desktopSectionTitle: { fontSize: 20, lineHeight: 28 },
   seeAll: { fontSize: 14, fontWeight: "600" },
+  desktopSeeAll: { fontSize: 14 },
   gymList: { gap: 16 },
+  webGymList: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch" },
+  desktopGymList: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 20 },
   messageCard: { minHeight: 160, padding: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 14, gap: 7 },
   messageTitle: { fontSize: 14, fontWeight: "700" },
   messageBody: { fontSize: 11, textAlign: "center" },

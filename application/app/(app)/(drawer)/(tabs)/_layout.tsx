@@ -1,6 +1,6 @@
 import { Tabs, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { ComponentProps } from "react";
 import { useTheme } from "../../../../src/hooks/useTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,11 +17,13 @@ export default function TabsLayout() {
   const { theme } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === "web" && width >= 1100;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <Tabs
-        tabBar={(props) => <MemberTabBar {...props} />}
+        tabBar={(props) => <MemberTabBar {...props} isDesktop={isDesktop} />}
         screenOptions={{
           headerShown: false,
           animation: "fade",
@@ -35,36 +37,44 @@ export default function TabsLayout() {
         <Tabs.Screen name="profile" options={{ title: "Profile", tabBarLabel: "Profile" }} />
       </Tabs>
 
-      <Pressable
+      {!isDesktop ? <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open fitness assistant"
         onPress={() => router.push("/chatbot")}
-        style={[styles.chatbotButton, { backgroundColor: theme.primary, bottom: 72 + Math.max(insets.bottom, 8) }]}
+        style={[styles.chatbotButton, {
+          backgroundColor: theme.primary,
+          bottom: 72 + Math.max(insets.bottom, 8),
+          right: 15,
+        }]}
       >
         <MaterialIcons name="smart-toy" size={18} color="#FFFFFF" />
         <Text style={styles.chatbotButtonText}>Ask AI</Text>
-      </Pressable>
+      </Pressable> : null}
     </View>
   );
 }
 
-function MemberTabBar({ state, descriptors, navigation }: any) {
+function MemberTabBar({ state, descriptors, navigation, isDesktop }: any) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
 
+  if (isDesktop) return null;
+
   return (
-    <View
-      style={[
-        styles.tabBar,
-        {
-          backgroundColor: theme.card,
-          borderTopColor: theme.border,
-          height: 62 + insets.bottom,
-          paddingBottom: Math.max(insets.bottom, 8),
-        },
-      ]}
-    >
-      {state.routes.map((route: any, index: number) => {
+    <View style={styles.tabBarContainer} pointerEvents="box-none">
+      <View
+        style={[
+          styles.tabBar,
+          isDesktop && styles.desktopTabBar,
+          {
+            backgroundColor: theme.card,
+            borderTopColor: theme.border,
+            height: 62 + insets.bottom,
+            paddingBottom: Math.max(insets.bottom, 8),
+          },
+        ]}
+      >
+       {state.routes.map((route: any, index: number) => {
         const { options } = descriptors[route.key];
         // The composer is a page opened from the feed, not a destination tab.
         // The custom tab bar must filter it itself; href: null alone does not
@@ -105,7 +115,8 @@ function MemberTabBar({ state, descriptors, navigation }: any) {
             <Text numberOfLines={1} style={[styles.tabLabel, { color }]}>{label}</Text>
           </Pressable>
         );
-      })}
+       })}
+      </View>
     </View>
   );
 }
@@ -113,16 +124,15 @@ function MemberTabBar({ state, descriptors, navigation }: any) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   tabBar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+    width: "100%",
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-around",
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 7,
   },
+  tabBarContainer: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
+  desktopTabBar: { maxWidth: 1960 },
   tabItem: {
     flex: 1,
     minWidth: 0,

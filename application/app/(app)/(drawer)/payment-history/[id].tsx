@@ -7,6 +7,8 @@ import {
   Text,
   TouchableOpacity,
   View,
+  Platform,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -16,6 +18,8 @@ import { bookingService } from "../../../../src/services/booking.service";
 import type { MemberPaymentHistoryEntry } from "../../../../src/types/booking.types";
 import { useTheme } from "../../../../src/hooks/useTheme";
 import { resolveOrderAmount } from "../../../../src/utils/resolveOrderAmount";
+import { MemberAccountShell } from "../../../../src/components/common/MemberAccountShell";
+import { getUserErrorMessage } from "../../../../src/utils/apiError";
 
 const TZ = "Africa/Addis_Ababa";
 const money = (value: number | string, currency: string) =>
@@ -34,6 +38,8 @@ export default function PaymentDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 1100;
   const [payment, setPayment] = useState<MemberPaymentHistoryEntry | null>(
     null,
   );
@@ -54,8 +60,8 @@ export default function PaymentDetailScreen() {
         );
         if (!result.payments.some((item) => String(item.id) === String(id)))
           setError("Payment record not found.");
-      } catch {
-        setError("Could not load this payment. Please try again.");
+      } catch (requestError) {
+        setError(getUserErrorMessage(requestError, "Could not load this payment. Please try again."));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -122,12 +128,13 @@ export default function PaymentDetailScreen() {
     : [];
 
   return (
+    <MemberAccountShell section="payments" title={desktopWeb ? "Payment history" : "Payment details"} subtitle={desktopWeb ? "Your bookings and payments" : undefined}>
     <SafeAreaView
       edges={["top"]}
       style={[styles.safe, { backgroundColor: theme.background }]}
     >
-      <View style={styles.screen}>
-        <View style={styles.header}>
+      <View style={[styles.screen, desktopWeb && styles.desktopScreen]}>
+        {!desktopWeb ? <View style={styles.header}>
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Return to payment history"
@@ -151,7 +158,7 @@ export default function PaymentDetailScreen() {
               Your bookings and payment timeline
             </Text>
           </View>
-        </View>
+        </View> : null}
         <ScrollView
           contentContainerStyle={styles.content}
           refreshControl={
@@ -336,12 +343,14 @@ export default function PaymentDetailScreen() {
         </ScrollView>
       </View>
     </SafeAreaView>
+    </MemberAccountShell>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   screen: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
+  desktopScreen: { maxWidth: "100%", alignSelf: "stretch" },
   header: {
     minHeight: 82,
     flexDirection: "row",

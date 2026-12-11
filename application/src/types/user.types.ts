@@ -20,7 +20,7 @@ export interface Preference{
 export interface AuthResponse {
   success: boolean;
   user: User;
-  token: string;
+  token?: string;
 }
 
 export interface LoginDTO {

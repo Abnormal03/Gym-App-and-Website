@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { providerService } from '../services/provider.service';
 import { Provider, ProviderType } from '../types/gym.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useProviders = (
   gymId?: number,
@@ -22,14 +23,8 @@ export const useProviders = (
       const result = await providerService.search({ gymId, type, startsAt, endsAt, includeIndependent });
       if (requestId.current === current) setProviders(result);
     } catch (err) {
-       if (requestId.current !== current) return;
-      setError(
-        typeof err === 'string'
-          ? err
-          : err instanceof Error
-            ? err.message
-            : 'Unable to load providers',
-      );
+      if (requestId.current !== current) return;
+      setError(getUserErrorMessage(err, 'Providers could not be loaded. Please try again.'));
     } finally {
        if (requestId.current === current) setLoading(false);
     }

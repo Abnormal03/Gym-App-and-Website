@@ -4,6 +4,7 @@ import { sessionService } from '../services/session.service';
 import { ProviderSession } from '../types/session.types';
 import { useAuthStore } from '../store/auth.store';
 import { useFocusEffect } from 'expo-router';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useSessions = () => {
   const memberId = useAuthStore((state) => state.user?.id);
@@ -26,13 +27,7 @@ export const useSessions = () => {
       setSessions(next);
       if (cacheKey) void AsyncStorage.setItem(cacheKey, JSON.stringify(next)).catch(() => undefined);
     } catch (err) {
-      setError(
-        typeof err === 'string'
-          ? err
-          : err instanceof Error
-            ? err.message
-            : 'Unable to load sessions',
-      );
+      setError(getUserErrorMessage(err, 'Your sessions could not be loaded. Please try again.'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -74,13 +69,7 @@ export const useSessions = () => {
       await loadSessions(true);
       return true;
     } catch (err) {
-      setActionError(
-        typeof err === 'string'
-          ? err
-          : err instanceof Error
-            ? err.message
-            : 'Unable to submit review',
-      );
+      setActionError(getUserErrorMessage(err, 'Your review could not be submitted. Please try again.'));
       return false;
     } finally {
       setReviewing(false);

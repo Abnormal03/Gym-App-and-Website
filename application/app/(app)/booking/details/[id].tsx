@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   Pressable,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,10 +20,13 @@ import { BookingDetailSkeleton } from "../../../../src/components/gym/SkeletonLo
 import { MemberPassQr } from "../../../../src/components/common/MemberPassQr";
 import { useTheme } from "../../../../src/hooks/useTheme";
 import { bookingService } from "../../../../src/services/booking.service";
+import { usesWebCookieSession } from "../../../../src/services/localBaseUrl";
 import type { MyBooking } from "../../../../src/types/booking.types";
 import type { ThemePalette } from "../../../../src/constants/colors";
 import { resolveOrderAmount } from "../../../../src/utils/resolveOrderAmount";
 import { useBookingStore } from "../../../../src/store/booking.store";
+import { bookingTypography } from "../../../../src/components/booking/bookingTypography";
+import { getUserErrorMessage } from "../../../../src/utils/apiError";
 
 const statusLabels: Record<MyBooking["status"], string> = {
   pending: "Payment pending",
@@ -36,6 +40,8 @@ const statusLabels: Record<MyBooking["status"], string> = {
 export default function BookingDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 1100;
   const [booking, setBooking] = useState<MyBooking | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,13 +70,7 @@ export default function BookingDetailsScreen() {
       }
       setBooking(found);
     } catch (err) {
-      setError(
-        typeof err === "string"
-          ? err
-          : err instanceof Error
-            ? err.message
-            : "Unable to load booking details.",
-      );
+      setError(getUserErrorMessage(err, "Booking details could not be loaded. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -100,6 +100,11 @@ export default function BookingDetailsScreen() {
     booking &&
     ["pending", "payment_failed"].includes(booking.status) &&
     new Date(booking.slotStart).getTime() > Date.now();
+  const qrAvailabilityText = booking
+    ? booking.status === "confirmed"
+      ? `Available 30 minutes before your booking, from ${formatDateTime(new Date(new Date(booking.slotStart).getTime() - 30 * 60_000).toISOString())}`
+      : qrUnavailableMessage(booking.status)
+    : "";
 
   const payNow = async () => {
     if (!booking || paying) return;
@@ -108,6 +113,7 @@ export default function BookingDetailsScreen() {
       const payment = await bookingService.initializePayment(
         booking.id,
         Platform.OS !== "web",
+        usesWebCookieSession,
       );
       const expiryBase = booking.order?.createdAt ?? booking.createdAt;
       const expiresAt = new Date(
@@ -140,7 +146,7 @@ export default function BookingDetailsScreen() {
     } catch (err) {
       showNotice(
         "Payment unavailable",
-        err instanceof Error ? err.message : String(err),
+        getUserErrorMessage(err, "Payment could not be initialized. Please try again."),
       );
     } finally {
       setPaying(false);
@@ -162,7 +168,7 @@ export default function BookingDetailsScreen() {
       } catch (err) {
         showNotice(
           "Unable to cancel booking",
-          err instanceof Error ? err.message : String(err),
+          getUserErrorMessage(err, "Your booking could not be cancelled. Please try again."),
         );
       } finally {
         setCancelling(false);
@@ -193,17 +199,38 @@ export default function BookingDetailsScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          desktopWeb && styles.desktopContent,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader
-          title="Booking details"
-          hideAccountButton
-          boxedBackButton
-          onBackPress={() => {
-            router.replace("/(drawer)/(tabs)/bookings");
-          }}
-        />
+        {desktopWeb ? (
+          <View style={styles.desktopHeading}>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.replace("/(drawer)/(tabs)/bookings")}
+              style={styles.desktopBreadcrumb}
+            >
+              <MaterialIcons name="chevron-left" size={20} color={theme.muted} />
+              <Text style={[styles.desktopBreadcrumbText, { color: theme.muted }]}>
+                Bookings
+              </Text>
+            </Pressable>
+            <Text style={[styles.desktopPageTitle, { color: theme.foreground }]}>
+              Booking details
+            </Text>
+          </View>
+        ) : (
+          <ScreenHeader
+            title="Booking details"
+            hideAccountButton
+            boxedBackButton
+            onBackPress={() => {
+              router.replace("/(drawer)/(tabs)/bookings");
+            }}
+          />
+        )}
         {loading ? (
           <BookingDetailSkeleton theme={theme} />
         ) : error ? (
@@ -221,159 +248,295 @@ export default function BookingDetailsScreen() {
           </View>
         ) : booking ? (
           <>
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: theme.card, borderColor: theme.border },
-              ]}
-            >
-              <View style={styles.gymHeader}>
-                <View style={[styles.gymIcon, { backgroundColor: theme.input }]}><MaterialIcons name="fitness-center" size={30} color={theme.muted} /></View>
-                <View style={styles.gymDetails}>
-                  <Text style={[styles.gymName, { color: theme.foreground }]}>{booking.gym.name}</Text>
-                  <View style={styles.location}><MaterialIcons name="place" size={17} color={theme.muted} /><Text style={[styles.muted, { color: theme.muted }]} numberOfLines={1}>{booking.gym.address}</Text></View>
-                </View>
-                <View style={[styles.statusBadge, { backgroundColor: statusColor(booking.status).background }]}><Text style={[styles.statusText, { color: statusColor(booking.status).text }]}>{statusLabels[booking.status] ?? booking.status}</Text></View>
-              </View>
-              <DetailRow
-                label="Package"
-                value={booking.package?.name ?? booking.packageName ?? "—"}
-                theme={theme}
-              />
-              {booking.package && (
-                <>
-                  <DetailRow
-                    label="Package type"
-                    value={booking.package.type}
-                    theme={theme}
-                  />
-                  <DetailRow
-                    label="Package price"
-                    value={formatEtb(booking.package.price)}
-                    theme={theme}
-                  />
-                </>
-              )}
-              <DetailRow
-                label="Date"
-                value={formatDate(booking.slotStart)}
-                theme={theme}
-              />
-              <DetailRow
-                label="Time"
-                value={`${formatTime(booking.slotStart)} – ${formatTime(booking.slotEnd)}`}
-                theme={theme}
-              />
-              <DetailRow
-                label="Members"
-                value={booking.headcount?.toString() || "1"}
-                theme={theme}
-              />
-              <DetailRow
-                label="Booking ID"
-                value={String(booking.id)}
-                theme={theme}
-              />
-            </View>
-
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: theme.card, borderColor: theme.border },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: theme.foreground }]}>
-                Booked add-ons
-              </Text>
-              {booking.sessions?.length
-                ? booking.sessions.map((session) => (
-                    <View key={`session-${session.id}`} style={styles.addOn}>
+            <View style={desktopWeb && styles.desktopCardsGrid}>
+              <View
+                style={[
+                  styles.card,
+                  desktopWeb && styles.desktopBookingCard,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.gymHeader,
+                    desktopWeb && styles.desktopGymHeader,
+                    desktopWeb && { borderBottomColor: theme.border },
+                  ]}
+                >
+                  <View style={[
+                    styles.gymIcon,
+                    desktopWeb && styles.desktopGymIcon,
+                    { backgroundColor: theme.input },
+                  ]}>
+                    <MaterialIcons name="fitness-center" size={desktopWeb ? 21 : 30} color={theme.muted} />
+                  </View>
+                  <View style={styles.gymDetails}>
+                    <Text style={[
+                      styles.gymName,
+                      desktopWeb && styles.desktopGymName,
+                      { color: theme.foreground },
+                    ]}>
+                      {booking.gym.name}
+                    </Text>
+                    <View style={styles.location}>
+                      <MaterialIcons name="place" size={desktopWeb ? 14 : 17} color={theme.muted} />
                       <Text
-                        style={[styles.addOnTitle, { color: theme.foreground }]}
+                        style={[
+                          styles.muted,
+                          desktopWeb && styles.desktopLocation,
+                          { color: theme.muted },
+                        ]}
+                        numberOfLines={1}
                       >
-                        {session.providerName ??
-                          session.provider?.name ??
-                          "Provider session"}
-                      </Text>
-                      <Text style={[styles.muted, { color: theme.muted }]}>
-                        {formatDate(session.startsAt)} ·{" "}
-                        {formatTime(session.startsAt)} –{" "}
-                        {formatTime(session.endsAt)}
-                      </Text>
-                      <Text style={[styles.muted, { color: theme.muted }]}>
-                        {formatStatus(session.status)}
+                        {booking.gym.address}
                       </Text>
                     </View>
-                  ))
-                : null}
-              {booking.consultation?.map((consultation, index) => (
-                <View key={`consultation-${index}`} style={styles.addOn}>
-                  <Text
-                    style={[styles.addOnTitle, { color: theme.foreground }]}
-                  >
-                    Nutrition consultation
-                  </Text>
-                  <Text style={[styles.muted, { color: theme.muted }]}>
-                    {consultation.consultant?.name ??
-                      "Consultant assignment pending"}
-                  </Text>
-                  <Text style={[styles.muted, { color: theme.muted }]}>
-                    {formatStatus(consultation.status)}
-                  </Text>
+                  </View>
+                  <View style={[
+                    styles.statusBadge,
+                    desktopWeb && styles.desktopStatusBadge,
+                    { backgroundColor: statusColor(booking.status).background },
+                  ]}>
+                    <Text style={[
+                      styles.statusText,
+                      desktopWeb && styles.desktopStatusText,
+                      { color: statusColor(booking.status).text },
+                    ]}>
+                      {statusLabels[booking.status] ?? booking.status}
+                    </Text>
+                  </View>
                 </View>
-              ))}
-              {!booking.sessions?.length && !booking.consultation?.length ? (
-                <Text style={[styles.muted, { color: theme.muted }]}>
-                  No provider or nutrition add-ons were included in this
-                  booking.
-                </Text>
-              ) : null}
-              {addOnItems.length ? (
-                <>
-                  <View
-                    style={[styles.divider, { backgroundColor: theme.border }]}
-                  />
-                  {addOnItems.map((item) => (
-                    <DetailRow
-                      key={`order-item-${item.id}`}
-                      label={item.label}
-                      value={formatEtb(item.amount)}
-                      theme={theme}
-                    />
-                  ))}
-                </>
-              ) : null}
-              {booking.order ? (
                 <DetailRow
-                  label={booking.payment?.status === "success" || booking.payment?.status === "refunded" ? "Amount paid" : "Order total"}
-                  value={formatEtb(orderAmount?.value ?? booking.order.totalAmount)}
+                  label="Package"
+                  value={booking.package?.name ?? booking.packageName ?? "—"}
                   theme={theme}
+                  desktop={desktopWeb}
                 />
-              ) : null}
-              {booking.order?.needsManualRefund ? (
-                <View style={[styles.refundReviewNotice, { backgroundColor: `${theme.error}12`, borderColor: `${theme.error}35` }]}>
-                  <MaterialIcons name="info-outline" size={18} color={theme.error} />
-                  <Text style={{ color: theme.error, flex: 1, lineHeight: 19 }}>
-                    {booking.order.refundNote ?? "Refund under review. The amount shown is the amount recorded as paid."}
-                  </Text>
-                </View>
-              ) : null}
-              {orderAmount?.differs ? (
-                <Text style={[styles.amountMismatch, { color: theme.muted }]}>
-                  The payment, order total, and charge items do not match. The displayed amount uses the recorded payment.
-                </Text>
-              ) : null}
-            </View>
+                {booking.package && (
+                  <>
+                    <DetailRow
+                      label="Package type"
+                      value={booking.package.type}
+                      theme={theme}
+                      desktop={desktopWeb}
+                    />
+                    <DetailRow
+                      label="Package price"
+                      value={formatEtb(booking.package.price)}
+                      theme={theme}
+                      desktop={desktopWeb}
+                    />
+                  </>
+                )}
+                <DetailRow
+                  label="Date"
+                  value={formatDate(booking.slotStart)}
+                  theme={theme}
+                  desktop={desktopWeb}
+                />
+                <DetailRow
+                  label="Time"
+                  value={`${formatTime(booking.slotStart)} – ${formatTime(booking.slotEnd)}`}
+                  theme={theme}
+                  desktop={desktopWeb}
+                />
+                <DetailRow
+                  label="Members"
+                  value={booking.headcount?.toString() || "1"}
+                  theme={theme}
+                  desktop={desktopWeb}
+                />
+                <DetailRow
+                  label="Booking ID"
+                  value={String(booking.id)}
+                  theme={theme}
+                  desktop={desktopWeb}
+                />
+              </View>
 
-            {booking.status === "confirmed" ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Show check-in QR code" onPress={() => setShowQr(true)} style={[styles.qrInfo, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                <MaterialIcons name="lock-outline" size={25} color={theme.primary} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.qrTitle, { color: theme.foreground }]}>Check-in QR code</Text>
-                  <Text style={[styles.muted, { color: theme.muted }]}>Available 30 minutes before your booking, from {formatDateTime(new Date(new Date(booking.slotStart).getTime() - 30 * 60_000).toISOString())}</Text>
+              <View
+                style={[
+                  styles.card,
+                  desktopWeb && styles.desktopAddOnCard,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}
+              >
+                <Text style={[
+                  styles.sectionTitle,
+                  desktopWeb && styles.desktopSectionTitle,
+                  { color: desktopWeb ? theme.muted : theme.foreground },
+                ]}>
+                  {desktopWeb ? "BOOKED ADD-ON" : "Booked add-ons"}
+                </Text>
+                {booking.sessions?.length
+                  ? booking.sessions.map((session) => (
+                      <View key={`session-${session.id}`} style={styles.addOn}>
+                        <Text
+                          style={[styles.addOnTitle, { color: theme.foreground }]}
+                        >
+                          {session.providerName ??
+                            session.provider?.name ??
+                            "Provider session"}
+                        </Text>
+                        <Text style={[styles.muted, desktopWeb && styles.desktopLocation, { color: theme.muted }]}>
+                          {formatDate(session.startsAt)} ·{" "}
+                          {formatTime(session.startsAt)} –{" "}
+                          {formatTime(session.endsAt)}
+                        </Text>
+                        <Text style={[styles.muted, desktopWeb && styles.desktopLocation, { color: theme.muted }]}>
+                          {formatStatus(session.status)}
+                        </Text>
+                      </View>
+                    ))
+                  : null}
+                {booking.consultation?.map((consultation, index) => (
+                  <View key={`consultation-${index}`} style={styles.addOn}>
+                    <Text
+                      style={[styles.addOnTitle, desktopWeb && styles.desktopAddOnTitle, { color: theme.foreground }]}
+                    >
+                      Nutrition consultation
+                    </Text>
+                    <Text style={[styles.muted, desktopWeb && styles.desktopLocation, { color: theme.muted }]}>
+                      {consultation.consultant?.name ??
+                        "Consultant assignment pending"}
+                    </Text>
+                    <Text style={[styles.muted, desktopWeb && styles.desktopLocation, { color: theme.muted }]}>
+                      {formatStatus(consultation.status)}
+                    </Text>
+                  </View>
+                ))}
+                {!booking.sessions?.length && !booking.consultation?.length ? (
+                  <Text style={[styles.muted, desktopWeb && styles.desktopLocation, { color: theme.muted }]}>
+                    No provider or nutrition add-ons were included in this
+                    booking.
+                  </Text>
+                ) : null}
+                {addOnItems.length ? (
+                  <>
+                    <View
+                      style={[styles.divider, { backgroundColor: theme.border }]}
+                    />
+                    {addOnItems.map((item) => (
+                      <DetailRow
+                        key={`order-item-${item.id}`}
+                        label={item.label}
+                        value={formatEtb(item.amount)}
+                        theme={theme}
+                        desktop={desktopWeb}
+                      />
+                    ))}
+                  </>
+                ) : null}
+                {booking.order ? (
+                  <DetailRow
+                    label={booking.payment?.status === "success" || booking.payment?.status === "refunded" ? "Amount paid" : "Order total"}
+                    value={formatEtb(orderAmount?.value ?? booking.order.totalAmount)}
+                    theme={theme}
+                    desktop={desktopWeb}
+                    highlight={desktopWeb}
+                  />
+                ) : null}
+                {booking.order?.needsManualRefund ? (
+                  <View style={[styles.refundReviewNotice, { backgroundColor: `${theme.error}12`, borderColor: `${theme.error}35` }]}>
+                    <MaterialIcons name="info-outline" size={18} color={theme.error} />
+                    <Text style={{ color: theme.error, flex: 1, lineHeight: 19 }}>
+                      {booking.order.refundNote ?? "Refund under review. The amount shown is the amount recorded as paid."}
+                    </Text>
+                  </View>
+                ) : null}
+                {orderAmount?.differs ? (
+                  <Text style={[styles.amountMismatch, { color: theme.muted }]}>
+                    The payment, order total, and charge items do not match. The displayed amount uses the recorded payment.
+                  </Text>
+                ) : null}
+              </View>
+
+              {desktopWeb ? (
+                <View style={[
+                  styles.desktopQrCard,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}>
+                  {booking.status === "confirmed" ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Show check-in QR code"
+                      onPress={() => setShowQr(true)}
+                      style={styles.desktopQrPrompt}
+                    >
+                      <View style={[styles.desktopQrIcon, { backgroundColor: `${theme.primary}18` }]}>
+                        <MaterialIcons name="lock-outline" size={21} color={theme.primary} />
+                      </View>
+                      <Text style={[styles.qrTitle, styles.desktopQrTitle, { color: theme.foreground }]}>
+                        Check-in QR code
+                      </Text>
+                      <Text style={[styles.muted, styles.desktopQrDescription, { color: theme.muted }]}>
+                        {qrAvailabilityText}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <View style={styles.desktopQrPrompt}>
+                      <View style={[styles.desktopQrIcon, { backgroundColor: `${theme.primary}18` }]}>
+                        <MaterialIcons
+                          name={booking.status === "pending" ? "schedule" : "lock-outline"}
+                          size={21}
+                          color={theme.primary}
+                        />
+                      </View>
+                      <Text style={[styles.qrTitle, styles.desktopQrTitle, { color: theme.foreground }]}>
+                        Check-in QR code
+                      </Text>
+                      <Text style={[styles.muted, styles.desktopQrDescription, { color: theme.muted }]}>
+                        {qrAvailabilityText}
+                      </Text>
+                    </View>
+                  )}
+                  {canPayBooking || canCancelBooking ? (
+                    <View style={[styles.desktopActionDivider, { backgroundColor: theme.border }]} />
+                  ) : null}
+                  {canPayBooking ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={paying}
+                      onPress={() => void payNow()}
+                      style={[
+                        styles.desktopInlineAction,
+                        { backgroundColor: theme.primary, opacity: paying ? 0.6 : 1 },
+                      ]}
+                    >
+                      <Text style={styles.desktopPayActionText}>
+                        {paying ? "Preparing payment..." : "Pay now"}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {canCancelBooking ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={cancelling}
+                      onPress={cancelBooking}
+                      style={[
+                        styles.desktopInlineAction,
+                        {
+                          backgroundColor: theme.card,
+                          borderColor: theme.error,
+                          opacity: cancelling ? 0.6 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.cancelActionText, styles.desktopCancelActionText, { color: theme.error }]}>
+                        {cancelling ? "Cancelling..." : "Cancel booking"}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
-              </Pressable>
-            ) : (
+              ) : booking.status === "confirmed" ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Show check-in QR code" onPress={() => setShowQr(true)} style={[styles.qrInfo, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                  <MaterialIcons name="lock-outline" size={25} color={theme.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.qrTitle, { color: theme.foreground }]}>Check-in QR code</Text>
+                    <Text style={[styles.muted, { color: theme.muted }]}>{qrAvailabilityText}</Text>
+                  </View>
+                </Pressable>
+              ) : (
               <View
                 style={[
                   styles.qrInfo,
@@ -383,15 +546,16 @@ export default function BookingDetailsScreen() {
                 <MaterialIcons name={booking.status === "pending" ? "schedule" : "lock-outline"} size={25} color={theme.primary} />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.qrTitle, { color: theme.foreground }]}>Check-in QR code</Text>
-                  <Text style={[styles.muted, { color: theme.muted }]}>{qrUnavailableMessage(booking.status)}</Text>
+                  <Text style={[styles.muted, { color: theme.muted }]}>{qrAvailabilityText}</Text>
                 </View>
               </View>
-            )}
+              )}
+            </View>
           </>
         ) : null}
 
       </ScrollView>
-      {canPayBooking ? (
+      {!desktopWeb && canPayBooking ? (
         <TouchableOpacity
           accessibilityRole="button"
           disabled={paying}
@@ -404,7 +568,7 @@ export default function BookingDetailsScreen() {
           <Text style={styles.payActionText}>{paying ? "Preparing payment..." : "Pay now"}</Text>
         </TouchableOpacity>
       ) : null}
-      {canCancelBooking ? (
+      {!desktopWeb && canCancelBooking ? (
           <TouchableOpacity
             accessibilityRole="button"
             disabled={cancelling}
@@ -461,15 +625,36 @@ function DetailRow({
   label,
   value,
   theme,
+  desktop = false,
+  highlight = false,
 }: {
   label: string;
   value: string;
   theme: ThemePalette;
+  desktop?: boolean;
+  highlight?: boolean;
 }) {
   return (
-    <View style={[styles.row, { borderBottomColor: theme.border }]}>
-      <Text style={[styles.label, { color: theme.muted }]}>{label}</Text>
-      <Text style={[styles.value, { color: theme.foreground }]}>{value}</Text>
+    <View style={[
+      styles.row,
+      desktop && styles.desktopRow,
+      { borderBottomColor: theme.border },
+    ]}>
+      <Text style={[
+        styles.label,
+        desktop && styles.desktopRowLabel,
+        { color: theme.muted },
+      ]}>
+        {label}
+      </Text>
+      <Text style={[
+        styles.value,
+        desktop && styles.desktopRowValue,
+        highlight && desktop && styles.desktopHighlightValue,
+        { color: highlight && desktop ? theme.primary : theme.foreground },
+      ]}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -532,6 +717,21 @@ const formatStatus = (value: string) =>
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: 28, gap: 16 },
+  desktopContent: {
+    width: "92%",
+    maxWidth: 1440,
+    alignSelf: "center",
+    alignItems: "stretch",
+    paddingHorizontal: 0,
+    paddingTop: 30,
+    paddingBottom: 40,
+    gap: 0,
+  },
+  desktopHeading: { marginBottom: 20, gap: 8 },
+  desktopBreadcrumb: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 2 },
+  desktopBreadcrumbText: { ...bookingTypography.caption, fontWeight: "600" },
+  desktopPageTitle: { ...bookingTypography.pageTitle, fontWeight: "800", letterSpacing: -0.5 },
+  desktopCardsGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 16 },
   loading: { marginTop: 80 },
   state: { alignItems: "center", gap: 14, marginTop: 60 },
   message: { textAlign: "center", lineHeight: 22 },
@@ -542,16 +742,43 @@ const styles = StyleSheet.create({
     gap: 0,
     marginHorizontal: 20,
   },
+  desktopBookingCard: { width: "65%", marginHorizontal: 0, padding: 24, borderRadius: 16 },
+  desktopAddOnCard: { width: "32%", minWidth: 280, marginHorizontal: 0, padding: 22, borderRadius: 16 },
+  desktopQrCard: {
+    width: "65%",
+    minHeight: 232,
+    marginHorizontal: 0,
+    padding: 20,
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 14,
+  },
+  desktopQrPrompt: { flex: 1, width: "100%", alignItems: "center", justifyContent: "center", gap: 8 },
+  desktopQrIcon: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },
+  desktopQrTitle: { fontSize: 16, marginBottom: 0 },
+  desktopQrDescription: { maxWidth: 480, ...bookingTypography.secondary, textAlign: "center" },
+  desktopActionDivider: { width: "100%", height: StyleSheet.hairlineWidth, marginTop: 12, marginBottom: 14 },
+  desktopInlineAction: { width: "100%", minHeight: 42, borderRadius: 8, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
+  desktopPayActionText: { color: "#FFFFFF", ...bookingTypography.button },
+  desktopCancelActionText: { ...bookingTypography.button },
   gymName: { fontSize: 19, fontWeight: "700" },
   gymHeader: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 12 },
+  desktopGymHeader: { paddingBottom: 12, marginBottom: 2, borderBottomWidth: StyleSheet.hairlineWidth, gap: 10 },
   gymIcon: { width: 72, height: 72, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  desktopGymIcon: { width: 52, height: 52, borderRadius: 14 },
   gymDetails: { flex: 1, gap: 3 },
+  desktopGymName: { ...bookingTypography.sectionTitle },
   location: { flexDirection: "row", alignItems: "center", gap: 4 },
   statusBadge: { borderRadius: 18, paddingHorizontal: 11, paddingVertical: 7 },
+  desktopStatusBadge: { borderRadius: 14, paddingHorizontal: 9, paddingVertical: 4 },
   statusText: { fontSize: 13, fontWeight: "600" },
+  desktopStatusText: { ...bookingTypography.caption },
   sectionTitle: { fontSize: 17, fontWeight: "700" },
+  desktopSectionTitle: { ...bookingTypography.label, marginBottom: 6 },
   addOn: { gap: 3, paddingVertical: 4 },
   addOnTitle: { fontSize: 15, fontWeight: "600" },
+  desktopAddOnTitle: { ...bookingTypography.body, fontWeight: "600" },
+  desktopLocation: { ...bookingTypography.secondary },
   refundReviewNotice: { flexDirection: "row", alignItems: "flex-start", gap: 9, padding: 12, marginTop: 12, borderRadius: 12, borderWidth: 1 },
   amountMismatch: { fontSize: 12, lineHeight: 17, marginTop: 8 },
   muted: { fontSize: 14, lineHeight: 21 },
@@ -561,8 +788,12 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   row: { flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
+  desktopRow: { paddingVertical: 10, gap: 12 },
   label: { flex: 1, fontSize: 15 },
+  desktopRowLabel: { ...bookingTypography.body },
   value: { flex: 1, fontSize: 15, fontWeight: "500", textAlign: "right" },
+  desktopRowValue: { ...bookingTypography.body, fontWeight: "600" },
+  desktopHighlightValue: { ...bookingTypography.sectionTitle, fontWeight: "800" },
   qrInfo: { borderWidth: 1, borderRadius: 22, padding: 18, marginHorizontal: 20, flexDirection: "row", alignItems: "center", gap: 14 },
   qrTitle: { fontSize: 16, fontWeight: "700", marginBottom: 3 },
   qrCard: {

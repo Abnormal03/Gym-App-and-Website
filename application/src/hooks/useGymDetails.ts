@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { gymService } from '../services/gym.service';
 import { Gym } from '../types/gym.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useGymDetail = (id: number) => {
   const [gym, setGym] = useState<Gym | null>(null);
@@ -18,7 +19,7 @@ export const useGymDetail = (id: number) => {
       setGym(data);
       void AsyncStorage.setItem(`gymDetails:${id}`, JSON.stringify(data)).catch(() => undefined);
     } catch (err) {
-      setError(err as string);
+      setError(getUserErrorMessage(err, 'Gym details could not be loaded. Please try again.'));
     } finally {
       setLoading(false);
     }

@@ -24,8 +24,8 @@ export const bookingService = {
     api.post('/bookings', data),
 
   // Step 2 — initializes Chapa payment for a confirmed booking
-  initializePayment: (bookingId: number, returnToApp = false): Promise<InitializePaymentResponse> =>
-    api.post('/payments/initialize', { bookingId, returnToApp }),
+  initializePayment: (bookingId: number, returnToApp = false, returnToMemberWeb = false): Promise<InitializePaymentResponse> =>
+    api.post('/payments/initialize', { bookingId, returnToApp, returnToMemberWeb }),
 
   verifyPayment: (txRef: string): Promise<VerifyPaymentResponse> =>
     api.get(`/payments/verify/${encodeURIComponent(txRef)}`, {

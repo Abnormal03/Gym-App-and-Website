@@ -7,15 +7,9 @@ import {
   ChatConversation,
   EligibleChatContact,
 } from "../types/chat.types";
+import { getUserErrorMessage } from "../utils/apiError";
 
-const getErrorMessage = (error: unknown, fallback: string) =>
-  typeof error === "string"
-    ? error
-    : error instanceof Error
-      ? error.message
-      : fallback;
-
-export const useConversations = () => {
+export const useConversations = ({ enabled = true }: { enabled?: boolean } = {}) => {
   const memberId = useAuthStore((state) => state.user?.id);
   const cacheKey = memberId ? `memberConversations:${memberId}` : null;
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
@@ -46,7 +40,7 @@ export const useConversations = () => {
       }
     } catch (loadError) {
       if (requestId !== requestVersion.current) return;
-      setError(getErrorMessage(loadError, "Unable to load your conversations."));
+      setError(getUserErrorMessage(loadError, "Your conversations could not be loaded. Please try again."));
     } finally {
       if (requestId === requestVersion.current) {
         setLoading(false);
@@ -57,6 +51,7 @@ export const useConversations = () => {
 
   useFocusEffect(
     useCallback(() => {
+      if (!enabled) return undefined;
       let active = true;
       loadedFromServer.current = false;
       if (cacheKey) {
@@ -70,7 +65,7 @@ export const useConversations = () => {
       return () => {
         active = false;
       };
-    }, [cacheKey, load]),
+    }, [cacheKey, enabled, load]),
   );
 
   const openConversation = async (
@@ -105,7 +100,7 @@ export const useConversations = () => {
       }
       return result.conversation;
     } catch (openError) {
-      setActionError(getErrorMessage(openError, "Unable to open this conversation."));
+      setActionError(getUserErrorMessage(openError, "This conversation could not be opened. Please try again."));
       return null;
     } finally {
       setOpeningKey(null);

@@ -1,12 +1,18 @@
 import { useEffect } from "react";
-import { Alert } from "react-native";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Alert, Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Stack, useGlobalSearchParams, useRouter, useSegments } from "expo-router";
 import { useAuthStore } from "../../src/store/auth.store";
 import { useBookingStore } from "../../src/store/booking.store";
 import { useThemeStore } from "../../src/store/theme.store";
+import { useTheme } from "../../src/hooks/useTheme";
+import { currentInternalPath, safeReturnTo } from "../../src/utils/safeReturnTo";
+import { MemberWebHeader } from "../../src/components/common/MemberAccountShell";
+import { getUserErrorMessage } from "../../src/utils/apiError";
 
 export default function AppLayout() {
   const { user, isLoading, hydrate } = useAuthStore();
+  const { theme } = useTheme();
+  const { width } = useWindowDimensions();
   const themeHydrated = useThemeStore((state) => state.hasHydrated);
   const hydrateTheme = useThemeStore((state) => state.hydrate);
   const {
@@ -16,6 +22,10 @@ export default function AppLayout() {
   } = useBookingStore();
   const router = useRouter();
   const segments = useSegments();
+  const params = useGlobalSearchParams<{ returnTo?: string | string[] }>();
+  const requestedReturnTo = Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo;
+  const isAuthRoute = segments.includes("(auth)");
+  const showWebHeader = Platform.OS === "web" && width >= 960 && Boolean(user) && !isAuthRoute;
 
   useEffect(() => {
     void Promise.all([hydrate(), hydrateTheme()]);
@@ -27,19 +37,22 @@ export default function AppLayout() {
     const inAuthGroup = segments.includes("(auth)");
 
     if (!user && !inAuthGroup) {
-      router.replace("/(auth)/login");
+      const returnTo = currentInternalPath();
+      router.replace(returnTo
+        ? { pathname: "/(auth)/login", params: { returnTo } }
+        : "/(auth)/login");
       return;
     }
 
     if (user && inAuthGroup) {
-      router.replace("/(drawer)/(tabs)");
+      router.replace((safeReturnTo(requestedReturnTo) || "/(drawer)/(tabs)") as never);
       return;
     }
 
     if (user) {
       checkForPendingBooking();
     }
-  }, [user, isLoading]);
+  }, [user, isLoading, requestedReturnTo]);
 
   const checkForPendingBooking = async () => {
     try {
@@ -61,7 +74,7 @@ export default function AppLayout() {
     } catch (error) {
       Alert.alert(
         "Unable to restore booking",
-        error instanceof Error ? error.message : String(error),
+        getUserErrorMessage(error, "Your pending booking could not be restored. Check My Bookings and try again."),
       );
     }
   };
@@ -69,6 +82,23 @@ export default function AppLayout() {
   if (isLoading || !themeHydrated) return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false, animation: "fade_from_bottom", animationDuration: 220 }} />
+    <View style={[styles.appContainer, { backgroundColor: theme.background }]}>
+      {showWebHeader ? <MemberWebHeader /> : null}
+      <View style={[
+        styles.routeContent,
+        { backgroundColor: theme.background },
+        isAuthRoute && styles.fullWidthRouteContent,
+        showWebHeader && styles.routeContentWithHeader,
+      ]}>
+        <Stack screenOptions={{ headerShown: false, animation: "fade_from_bottom", animationDuration: 220 }} />
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  appContainer: { flex: 1, position: "relative" },
+  routeContent: { flex: 1, width: "100%", maxWidth: 1960, alignSelf: "center" },
+  fullWidthRouteContent: { maxWidth: "100%" },
+  routeContentWithHeader: { paddingTop: 64 },
+});

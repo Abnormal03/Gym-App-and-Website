@@ -70,7 +70,35 @@ export const providerService = {
   getTrainerOffers: async (gymId: number): Promise<Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }>> => {
     const response = await api.get(`/gyms/${gymId}/trainer-offers`);
     const payload = asRecord(unwrapApiResponse(response));
-    return Array.isArray(payload.offers) ? payload.offers as Array<{ providerPackageId: number; name: string; sessionCount: number; validityDays: number; price: number }> : [];
+    if (payload.success === false) {
+      throw new Error(typeof payload.message === 'string' ? payload.message : 'Trainer packages could not be loaded.');
+    }
+    if (!Array.isArray(payload.offers)) {
+      throw new Error('The server response did not include trainer packages. Refresh and try again.');
+    }
+    const offers = payload.offers;
+    const validOffers = offers.filter((offer) => {
+      if (!offer || typeof offer !== 'object') return false;
+      const item = offer as RecordValue;
+      return Number.isSafeInteger(Number(item.providerPackageId)) &&
+        typeof item.name === 'string' &&
+        Number.isFinite(Number(item.sessionCount)) &&
+        Number.isFinite(Number(item.validityDays)) &&
+        Number.isFinite(Number(item.price));
+    });
+    if (validOffers.length !== offers.length) {
+      throw new Error('The server returned incomplete trainer package details. Refresh and try again.');
+    }
+    return validOffers.map((offer) => {
+      const item = offer as RecordValue;
+      return {
+        providerPackageId: Number(item.providerPackageId),
+        name: String(item.name),
+        sessionCount: Number(item.sessionCount),
+        validityDays: Number(item.validityDays),
+        price: Number(item.price),
+      };
+    });
   },
   search: async (filters: {
     gymId?: number;
@@ -129,19 +157,30 @@ export const providerService = {
     const response = await api.get('/providers/' + providerId + '/packages');
     const root = asRecord(unwrapApiResponse(response));
     const payload = getPayload(response);
-    const packages = Array.isArray(root.packages)
+    if (root.success === false || payload.success === false) {
+      const message = root.message ?? payload.message;
+      throw new Error(typeof message === 'string' ? message : 'Provider packages could not be loaded.');
+    }
+    const packages: unknown[] | undefined = Array.isArray(root.packages)
       ? root.packages
       : Array.isArray(payload.packages)
         ? payload.packages
-        : [];
-    return packages.filter(
+        : undefined;
+    if (!packages) {
+      throw new Error('The server response did not include provider packages. Refresh and try again.');
+    }
+    const validPackages = packages.filter(
       (item): item is ProviderPackage =>
         !!item &&
         typeof item === 'object' &&
         Number.isSafeInteger(Number((item as RecordValue).id)) &&
         typeof (item as RecordValue).name === 'string' &&
         Number.isFinite(Number((item as RecordValue).price)),
-    ).map((item) => ({
+    );
+    if (validPackages.length !== packages.length) {
+      throw new Error('The server returned incomplete provider package details. Refresh and try again.');
+    }
+    return validPackages.map((item) => ({
       ...item,
       id: Number(item.id),
       price: Number(item.price),

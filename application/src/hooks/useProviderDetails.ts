@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { providerService } from "../services/provider.service";
 import { Provider, ProviderType } from "../types/gym.types";
+import { getUserErrorMessage } from "../utils/apiError";
 
 export const useProviderDetails = (
   providerId: number | null,
@@ -31,11 +32,7 @@ export const useProviderDetails = (
     } catch (err) {
       if (requestId.current === currentRequest) {
         setProvider(null);
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load provider details.",
-        );
+        setError(getUserErrorMessage(err, "Provider details could not be loaded. Please try again."));
       }
     } finally {
       if (requestId.current === currentRequest) setLoading(false);

@@ -7,12 +7,14 @@ import {
   ActivityIndicator,
   ScrollView,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useBookingStore } from "../../../src/store/booking.store";
 import { bookingService } from "../../../src/services/booking.service";
+import { usesWebCookieSession } from "../../../src/services/localBaseUrl";
 import { useTheme } from "../../../src/hooks/useTheme";
 import { ScreenHeader } from "../../../src/components/common/ScreenHeader";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -21,11 +23,15 @@ import type {
   CheckoutRequest,
   CheckoutQuoteResponse,
 } from "../../../src/types/booking.types";
+import { bookingTypography } from "../../../src/components/booking/bookingTypography";
+import { getUserErrorMessage } from "../../../src/utils/apiError";
 
 export default function BookingNewScreen() {
   const router = useRouter();
   const store = useBookingStore();
   const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 1100;
   const styles = createStyles(theme);
   const [loading, setLoading] = useState(false);
 
@@ -102,13 +108,16 @@ export default function BookingNewScreen() {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        const message = typeof err === "string"
-          ? err
-          : err instanceof Error
-            ? err.message
-            : "Unable to calculate the checkout total.";
+        const errorCode =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code?: unknown }).code ?? "")
+            : "";
+        const message = getUserErrorMessage(
+          err,
+          "The checkout total could not be calculated. Please try again.",
+        );
         setQuoteError(
-          message === "DUPLICATE_BOOKING"
+          errorCode === "DUPLICATE_BOOKING" || message === "DUPLICATE_BOOKING"
             ? "You already have a booking at this gym that overlaps this time. Choose another time or manage your existing booking."
             : message,
         );
@@ -185,6 +194,7 @@ export default function BookingNewScreen() {
         ...checkoutRequest,
         expectedTotal: Number(quote.total),
         returnToApp: Platform.OS !== "web",
+        returnToMemberWeb: usesWebCookieSession,
         ...(checkoutRequest.consultation
           ? { consultation: { assignmentToken: quote.consultationAssignmentToken } }
           : {}),
@@ -239,11 +249,10 @@ export default function BookingNewScreen() {
       });
       router.push("/booking/payment");
     } catch (err) {
-      const message = typeof err === "string"
-        ? err
-        : err instanceof Error
-          ? err.message
-          : "Unable to create this checkout.";
+      const message = getUserErrorMessage(
+        err,
+        "Checkout could not be created. Please try again.",
+      );
       const errorCode =
         err && typeof err === "object" && "code" in err
           ? String((err as { code?: unknown }).code ?? "")
@@ -277,159 +286,418 @@ export default function BookingNewScreen() {
     return "Confirm & Proceed to Payment";
   };
 
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else if (store.gymId) router.replace(`/gym/${store.gymId}`);
+    else router.replace("/(drawer)/(tabs)");
+  };
+
+  const renderSummaryRows = (desktop: boolean) => (
+    <>
+      <Row label="Gym" value={store.gymName ?? "-"} theme={theme} desktop={desktop} />
+      <Divider theme={theme} />
+      <Row label="Package" value={store.packageName ?? "-"} theme={theme} desktop={desktop} />
+      <Divider theme={theme} />
+      <Row
+        label="Check-in"
+        value={store.slotStart ? formatCheckIn(store.slotStart) : "-"}
+        theme={theme}
+        desktop={desktop}
+      />
+      <Divider theme={theme} />
+      <Row
+        label="Check-out"
+        value={store.slotEnd ? formatCheckOutTime(store.slotEnd) : "-"}
+        theme={theme}
+        desktop={desktop}
+      />
+      <Divider theme={theme} />
+      <Row label="Duration" value={formatDurationLabel()} theme={theme} desktop={desktop} />
+      <Divider theme={theme} />
+      <Row
+        label="Booking type"
+        value={
+          store.bookingType === "GROUP"
+            ? `Group · ${store.headcount} people`
+            : "Individual"
+        }
+        theme={theme}
+        desktop={desktop}
+      />
+      <Divider theme={theme} />
+      <Row
+        label="Valid until"
+        value={store.slotEnd ? formatExpiryDate(store.slotEnd) : "-"}
+        theme={theme}
+        desktop={desktop}
+      />
+      <Divider theme={theme} />
+      <Row
+        label={
+          store.bookingType === "GROUP"
+            ? "Gym Package Base Price"
+            : "Package price"
+        }
+        value={`ETB ${store.packagePrice?.toFixed(2) ?? "0.00"}`}
+        theme={theme}
+        desktop={desktop}
+      />
+    </>
+  );
+
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.screen}>
-        <ScreenHeader
-          title="Confirm booking"
-          subtitle="Review before payment"
-          hideAccountButton
-          boxedBackButton
-          onBackPress={() => {
-            if (router.canGoBack()) router.back();
-            else if (store.gymId) router.replace(`/gym/${store.gymId}`);
-            else router.replace("/(drawer)/(tabs)");
-          }}
-        />
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-
-      {/* Summary Card */}
-      <View style={styles.summaryCard}>
-        <Row label="Gym" value={store.gymName ?? "-"} theme={theme} />
-        <Divider theme={theme} />
-        <Row label="Package" value={store.packageName ?? "-"} theme={theme} />
-        <Divider theme={theme} />
-        <Row
-          label="Check-in"
-          value={store.slotStart ? formatCheckIn(store.slotStart) : "-"}
-          theme={theme}
-        />
-        <Divider theme={theme} />
-        <Row
-          label="Check-out"
-          value={store.slotEnd ? formatCheckOutTime(store.slotEnd) : "-"}
-          theme={theme}
-        />
-        <Divider theme={theme} />
-        <Row label="Duration" value={formatDurationLabel()} theme={theme} />
-        <Divider theme={theme} />
-        <Row
-          label="Booking type"
-          value={
-            store.bookingType === "GROUP"
-              ? `Group · ${store.headcount} people`
-              : "Individual"
-          }
-          theme={theme}
-        />
-        <Divider theme={theme} />
-        <Row
-          label="Valid until"
-          value={store.slotEnd ? formatExpiryDate(store.slotEnd) : "-"}
-          theme={theme}
-        />
-        <Divider theme={theme} />
-        <Row
-          label={
-            store.bookingType === "GROUP"
-              ? "Gym Package Base Price"
-              : "Gym Package Price"
-          }
-          value={`ETB ${store.packagePrice?.toFixed(2) ?? "0.00"}`}
-          theme={theme}
-        />
-      </View>
-
-      {quoteLoading && (
-        <View style={styles.quoteState}>
-          <ActivityIndicator color={theme.primary} />
-          <Text style={{ color: theme.muted }}>Calculating your total…</Text>
-        </View>
-      )}
-      {quoteError && (
-        <TouchableOpacity
-          onPress={() => setQuoteRefresh((attempt) => attempt + 1)}
-        >
-          <Text style={styles.errorText}>{quoteError} · Tap to retry</Text>
-        </TouchableOpacity>
-      )}
-      {quote && (
-        <View style={styles.quoteCard}>
-          <Text
-            style={[styles.pendingAddonsTitle, { color: theme.foreground }]}
+      <View style={[styles.screen, desktopWeb && styles.desktopScreen]}>
+        {desktopWeb ? (
+          <ScrollView
+            style={styles.container}
+            contentContainerStyle={styles.desktopContent}
           >
-            Checkout total
-          </Text>
-          {quote.items.map((item, index) => (
-            <View key={item.type + index}>
-              <View style={styles.pendingAddonRow}>
-                <Text style={[styles.pendingAddonLabel, { color: theme.muted }]}>
-                  {item.label}
-                </Text>
-                <Text
-                  style={[styles.pendingAddonPrice, { color: theme.foreground }]}
-                >
-                  ETB {Number(item.amount).toFixed(2)}
-                </Text>
-              </View>
-              {item.type === "GYM_BOOKING" && item.coveredByMembership && (
-                <Text style={{ color: theme.muted, fontSize: 11, paddingHorizontal: 10 }}>
-                  Covered by your active gym package
-                </Text>
-              )}
+            <View style={styles.desktopHeading}>
+              <Text style={[styles.desktopTitle, { color: theme.foreground }]}>
+                Review your booking
+              </Text>
+              <Text style={[styles.desktopSubtitle, { color: theme.muted }]}>
+                Check the details before payment.
+              </Text>
             </View>
-          ))}
-          <Divider theme={theme} />
-          <Row
-            label="Total"
-            theme={theme}
-            value={"ETB " + Number(quote.total).toFixed(2)}
-            highlight
-          />
-        </View>
-      )}
-
-      {/* 30-min expiry notice */}
-      <View style={styles.noticeBox}>
-          <MaterialIcons name="schedule" size={21} color={theme.primary} />
-          <Text style={styles.noticeText}>
-            After confirming, you have <Text style={styles.noticeBold}>30 minutes</Text> to complete payment. The slot is released if unpaid.
-          </Text>
-      </View>
-
-      {error && <Text style={styles.errorText}>{error}</Text>}
-
-        </ScrollView>
-        <View style={styles.footer}>
-          <TouchableOpacity
-            onPress={handleConfirm}
-            disabled={loading || quoteLoading || !quote}
-            style={[
-              styles.confirmBtn,
-              (loading || quoteLoading || !quote) && styles.btnDisabled,
-            ]}
-          >
-            {loading ? (
-              <View style={styles.loadingRow}>
-                <ActivityIndicator color="#fff" style={{ marginRight: 10 }} />
-                <Text style={styles.confirmBtnText}>{buttonLabel()}</Text>
+            <View style={styles.desktopColumns}>
+              <View style={styles.desktopMainColumn}>
+                <View style={[styles.summaryCard, styles.desktopSummaryCard]}>
+                  {renderSummaryRows(true)}
+                </View>
+                {quoteLoading ? (
+                  <View style={[styles.quoteState, styles.desktopQuoteState]}>
+                    <ActivityIndicator color={theme.primary} />
+                    <Text style={{ color: theme.muted }}>
+                      Calculating your total…
+                    </Text>
+                  </View>
+                ) : null}
+                {quoteError ? (
+                  <TouchableOpacity
+                    onPress={() => setQuoteRefresh((attempt) => attempt + 1)}
+                    style={styles.desktopQuoteError}
+                  >
+                    <Text style={styles.errorText}>
+                      {quoteError} · Tap to retry
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+                {quote ? (
+                  <View style={styles.desktopQuoteCard}>
+                    {quote.items.map((item, index) => (
+                      <View
+                        key={item.type + index}
+                        style={[
+                          styles.desktopQuoteRow,
+                          { borderBottomColor: theme.border },
+                        ]}
+                      >
+                        <View style={styles.desktopQuoteCopy}>
+                          <Text
+                            style={[
+                              styles.desktopQuoteLabel,
+                              { color: theme.foreground },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                          {item.type === "GYM_BOOKING" &&
+                          item.coveredByMembership ? (
+                            <Text
+                              style={[
+                                styles.desktopQuoteNote,
+                                { color: theme.muted },
+                              ]}
+                            >
+                              Covered by your active gym package
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text
+                          style={[
+                            styles.desktopQuoteAmount,
+                            { color: theme.foreground },
+                          ]}
+                        >
+                          ETB {Number(item.amount).toFixed(2)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </View>
-            ) : (
-              <Text style={styles.confirmBtnText}>Confirm and proceed to payment</Text>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => {
-              if (router.canGoBack()) router.back();
-              else if (store.gymId) router.replace(`/gym/${store.gymId}`);
-              else router.replace("/(drawer)/(tabs)");
-            }}
-            disabled={loading}
-            style={styles.backBtn}
-          >
-            <Text style={styles.backBtnText}>Go back</Text>
-          </TouchableOpacity>
-        </View>
+
+              <View
+                style={[
+                  styles.desktopSessionCard,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.desktopSessionTitle,
+                    { color: theme.foreground },
+                  ]}
+                >
+                  Your session
+                </Text>
+                <Row label="Gym" value={store.gymName ?? "-"} theme={theme} desktop />
+                <Divider theme={theme} />
+                <Row label="Package" value={store.packageName ?? "-"} theme={theme} desktop />
+                <Divider theme={theme} />
+                <Row
+                  label="Check-in"
+                  value={store.slotStart ? formatCheckIn(store.slotStart) : "-"}
+                  theme={theme}
+                  desktop
+                />
+                <Divider theme={theme} />
+                <Row
+                  label="Check-out"
+                  value={store.slotEnd ? formatCheckOutTime(store.slotEnd) : "-"}
+                  theme={theme}
+                  desktop
+                />
+                <Divider theme={theme} />
+                <Row
+                  label="Duration"
+                  value={formatDurationLabel()}
+                  theme={theme}
+                  desktop
+                />
+                <Divider theme={theme} />
+                <Row
+                  label="Booking type"
+                  value={
+                    store.bookingType === "GROUP"
+                      ? `Group · ${store.headcount} people`
+                      : "Individual"
+                  }
+                  theme={theme}
+                  desktop
+                />
+                <View style={styles.desktopTotalRow}>
+                  <Text
+                    style={[
+                      styles.desktopTotalLabel,
+                      { color: theme.foreground },
+                    ]}
+                  >
+                    Total
+                  </Text>
+                  <Text
+                    style={[
+                      styles.desktopTotalAmount,
+                      { color: theme.primary },
+                    ]}
+                  >
+                    {quote ? `ETB ${Number(quote.total).toFixed(2)}` : "—"}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.noticeBox,
+                    styles.desktopNoticeBox,
+                    { backgroundColor: `${theme.primary}18` },
+                  ]}
+                >
+                  <MaterialIcons
+                    name="info-outline"
+                    size={18}
+                    color={theme.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.noticeText,
+                      styles.desktopNoticeText,
+                      { color: theme.foreground },
+                    ]}
+                  >
+                    After confirming, you have 30 minutes to complete payment.
+                    The slot is released if unpaid.
+                  </Text>
+                </View>
+                {error ? (
+                  <Text style={styles.desktopInlineError}>{error}</Text>
+                ) : null}
+                <TouchableOpacity
+                  onPress={handleConfirm}
+                  disabled={loading || quoteLoading || !quote}
+                  style={[
+                    styles.confirmBtn,
+                    styles.desktopConfirmBtn,
+                    (loading || quoteLoading || !quote) && styles.btnDisabled,
+                  ]}
+                >
+                  {loading ? (
+                    <View style={styles.loadingRow}>
+                      <ActivityIndicator
+                        color="#fff"
+                        style={{ marginRight: 10 }}
+                      />
+                      <Text
+                        style={[
+                          styles.confirmBtnText,
+                          styles.desktopConfirmBtnText,
+                        ]}
+                      >
+                        {buttonLabel()}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.confirmBtnText,
+                        styles.desktopConfirmBtnText,
+                      ]}
+                    >
+                      Confirm and proceed to payment
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={goBack}
+                  disabled={loading}
+                  style={styles.desktopBackBtn}
+                >
+                  <Text style={styles.backBtnText}>Go back</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </ScrollView>
+        ) : (
+          <>
+            <ScreenHeader
+              title="Confirm booking"
+              subtitle="Review before payment"
+              hideAccountButton
+              boxedBackButton
+              onBackPress={goBack}
+            />
+            <ScrollView
+              style={styles.container}
+              contentContainerStyle={styles.content}
+            >
+              <View style={styles.summaryCard}>{renderSummaryRows(false)}</View>
+              {quoteLoading ? (
+                <View style={styles.quoteState}>
+                  <ActivityIndicator color={theme.primary} />
+                  <Text style={{ color: theme.muted }}>
+                    Calculating your total…
+                  </Text>
+                </View>
+              ) : null}
+              {quoteError ? (
+                <TouchableOpacity
+                  onPress={() => setQuoteRefresh((attempt) => attempt + 1)}
+                >
+                  <Text style={styles.errorText}>
+                    {quoteError} · Tap to retry
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              {quote ? (
+                <View style={styles.quoteCard}>
+                  <Text
+                    style={[
+                      styles.pendingAddonsTitle,
+                      { color: theme.foreground },
+                    ]}
+                  >
+                    Checkout total
+                  </Text>
+                  {quote.items.map((item, index) => (
+                    <View key={item.type + index}>
+                      <View style={styles.pendingAddonRow}>
+                        <Text
+                          style={[
+                            styles.pendingAddonLabel,
+                            { color: theme.muted },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.pendingAddonPrice,
+                            { color: theme.foreground },
+                          ]}
+                        >
+                          ETB {Number(item.amount).toFixed(2)}
+                        </Text>
+                      </View>
+                      {item.type === "GYM_BOOKING" &&
+                      item.coveredByMembership ? (
+                        <Text
+                          style={{
+                            color: theme.muted,
+                            fontSize: 11,
+                            paddingHorizontal: 10,
+                          }}
+                        >
+                          Covered by your active gym package
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+                  <Divider theme={theme} />
+                  <Row
+                    label="Total"
+                    theme={theme}
+                    value={`ETB ${Number(quote.total).toFixed(2)}`}
+                    highlight
+                  />
+                </View>
+              ) : null}
+              <View style={styles.noticeBox}>
+                <MaterialIcons
+                  name="schedule"
+                  size={21}
+                  color={theme.primary}
+                />
+                <Text style={styles.noticeText}>
+                  After confirming, you have{" "}
+                  <Text style={styles.noticeBold}>30 minutes</Text> to complete
+                  payment. The slot is released if unpaid.
+                </Text>
+              </View>
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
+            </ScrollView>
+            <View style={styles.footer}>
+              <TouchableOpacity
+                onPress={handleConfirm}
+                disabled={loading || quoteLoading || !quote}
+                style={[
+                  styles.confirmBtn,
+                  (loading || quoteLoading || !quote) && styles.btnDisabled,
+                ]}
+              >
+                {loading ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator
+                      color="#fff"
+                      style={{ marginRight: 10 }}
+                    />
+                    <Text style={styles.confirmBtnText}>{buttonLabel()}</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.confirmBtnText}>
+                    Confirm and proceed to payment
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={goBack}
+                disabled={loading}
+                style={styles.backBtn}
+              >
+                <Text style={styles.backBtnText}>Go back</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -441,19 +709,31 @@ const Row = ({
   value,
   highlight = false,
   theme,
+  desktop = false,
 }: {
   label: string;
   value: string;
   highlight?: boolean;
   theme: ThemePalette;
+  desktop?: boolean;
 }) => (
-  <View style={rowStyles.row}>
-    <Text style={[rowStyles.label, { color: theme.muted }]}>{label}</Text>
+  <View style={[rowStyles.row, desktop && rowStyles.desktopRow]}>
+    <Text
+      style={[
+        rowStyles.label,
+        desktop && rowStyles.desktopLabel,
+        { color: theme.muted },
+      ]}
+    >
+      {label}
+    </Text>
     <Text
       style={[
         rowStyles.value,
+        desktop && rowStyles.desktopValue,
         { color: highlight ? theme.primary : theme.foreground },
         highlight && rowStyles.highlighted,
+        highlight && desktop && rowStyles.desktopHighlighted,
       ]}
     >
       {value}
@@ -473,22 +753,69 @@ const rowStyles = StyleSheet.create({
     paddingVertical: 13,
     paddingHorizontal: 16,
   },
+  desktopRow: { paddingVertical: 9, paddingHorizontal: 18 },
   label: { fontSize: 15 },
+  desktopLabel: { ...bookingTypography.body },
   value: {
     fontSize: 15,
     fontWeight: "500",
     maxWidth: "60%",
     textAlign: "right",
   },
+  desktopValue: { ...bookingTypography.body, fontWeight: "600" },
   highlighted: { fontSize: 16, fontWeight: "700" },
+  desktopHighlighted: { ...bookingTypography.sectionTitle, fontWeight: "800" },
 });
 
 const createStyles = (theme: ThemePalette) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
-    screen: { flex: 1, width: "100%", maxWidth: 560, alignSelf: "center" },
+    screen: { flex: 1, width: "100%", maxWidth: 1960, alignSelf: "center" },
+    desktopScreen: { maxWidth: "100%" },
     container: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 24 },
+    desktopContent: {
+      flexGrow: 1,
+      width: "84%",
+      maxWidth: 1280,
+      alignSelf: "center",
+      paddingHorizontal: 0,
+      paddingTop: 28,
+      paddingBottom: 40,
+    },
+    desktopHeading: { marginBottom: 20, gap: 4 },
+    desktopTitle: { ...bookingTypography.pageTitle, fontWeight: "800", letterSpacing: -0.5 },
+    desktopSubtitle: { ...bookingTypography.body },
+    desktopColumns: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
+    desktopMainColumn: { flex: 2, minWidth: 0, gap: 16 },
+    desktopSessionCard: { flex: 1, minWidth: 310, borderWidth: 1, borderRadius: 16, padding: 20 },
+    desktopSessionTitle: { ...bookingTypography.sectionTitle, marginBottom: 8 },
+    desktopTotalRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+      paddingTop: 16,
+      marginTop: 6,
+    },
+    desktopTotalLabel: { ...bookingTypography.body, fontWeight: "700" },
+    desktopTotalAmount: { ...bookingTypography.amount },
+    desktopNoticeBox: { marginTop: 14, marginBottom: 16, padding: 12, borderRadius: 12, alignItems: "flex-start", gap: 9 },
+    desktopNoticeText: { ...bookingTypography.secondary },
+    desktopInlineError: { color: theme.error, ...bookingTypography.secondary, marginBottom: 10 },
+    desktopConfirmBtn: { minHeight: 48, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14 },
+    desktopConfirmBtnText: { ...bookingTypography.button },
+    desktopBackBtn: { alignItems: "center", paddingVertical: 12 },
+    desktopSummaryCard: { marginBottom: 0, borderRadius: 14 },
+    desktopQuoteCard: { borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.card, paddingHorizontal: 18, paddingVertical: 4 },
+    desktopQuoteRow: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+    desktopQuoteCopy: { flex: 1, minWidth: 0, gap: 2 },
+    desktopQuoteLabel: { ...bookingTypography.body, fontWeight: "600" },
+    desktopQuoteNote: { ...bookingTypography.secondary },
+    desktopQuoteAmount: { ...bookingTypography.body, fontWeight: "700" },
+    desktopQuoteState: { borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.card },
+    desktopQuoteError: { alignItems: "flex-start" },
     heading: {
       fontSize: 24,
       fontWeight: "700",

@@ -4,6 +4,7 @@ import {
   ChatMessage,
   chatbotService,
 } from '../services/chatbot.service';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export interface ChatEntry extends ChatMessage {
   id: number;
@@ -45,13 +46,7 @@ export const useChatbot = () => {
       setMessages((currentMessages) =>
         currentMessages.filter((message) => message !== userMessage),
       );
-      setError(
-        typeof err === 'string'
-          ? err
-          : err instanceof Error
-            ? err.message
-            : 'Unable to send your message.',
-      );
+      setError(getUserErrorMessage(err, 'Your message could not be sent. Please try again.'));
       return false;
     } finally {
       setLoading(false);

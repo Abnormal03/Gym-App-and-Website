@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { Platform } from 'react-native';
 import { userService } from '../services/user.service';
 import { useAuthStore } from '../store/auth.store';
 import { UpdateProfileDTO, ChangePasswordDTO } from '../types/user.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useProfile = () => {
   const { user, login, token } = useAuthStore();
@@ -34,12 +36,12 @@ export const useProfile = () => {
     setSuccess(null);
     try {
       const res = await userService.updateProfile(data);
-      if (token) await login(res.user, token);
+      if (token || Platform.OS === 'web') await login(res.user, token);
       setUpdateChange((version) => version + 1);
       setSuccess("Profile updated successfully");
       return true;
-    } catch (err: any) {
-      setError(err.message || "profile update failed");
+    } catch (err) {
+      setError(getUserErrorMessage(err, 'Your profile could not be updated. Please try again.'));
       return false;
     } finally {
       setSaving(false);
@@ -53,8 +55,8 @@ export const useProfile = () => {
     try {
       await userService.changePassword(data);
       setSuccess('Password changed successfully');
-    } catch (err:any) {
-      setPassError(err?.message|| "unable to change password!");
+    } catch (err) {
+      setPassError(getUserErrorMessage(err, 'Your password could not be changed. Please try again.'));
     } finally {
       setSavingPass(false);
     }
@@ -70,12 +72,12 @@ export const useProfile = () => {
         return loadedUser.user;
       }
       if (requestId === activeProfileRequest.current) {
-        setError("Unable to load profile.")
+        setError('The server could not load your profile. Please try again.');
       }
       return user;
-    } catch (error: any) {
+    } catch (error) {
       if (requestId === activeProfileRequest.current) {
-        setError(error.message||"unable to load profile.")
+        setError(getUserErrorMessage(error, 'Your profile could not be loaded. Please try again.'));
       }
       return user;
     }finally{

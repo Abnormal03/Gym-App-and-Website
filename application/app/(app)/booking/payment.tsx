@@ -7,6 +7,7 @@ import {
   Linking,
   Alert,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import { useState } from "react";
 import { useRouter } from "expo-router";
@@ -15,12 +16,17 @@ import { useCountdown } from "../../../src/hooks/useCountdown";
 import { useTheme } from "../../../src/hooks/useTheme";
 import type { ThemePalette } from "../../../src/constants/colors";
 import { bookingService } from "../../../src/services/booking.service";
+import { usesWebCookieSession } from "../../../src/services/localBaseUrl";
+import { bookingTypography } from "../../../src/components/booking/bookingTypography";
+import { getUserErrorMessage } from "../../../src/utils/apiError";
 
 export default function BookingPaymentScreen() {
   const router = useRouter();
   const store = useBookingStore();
   const { theme } = useTheme();
-  const styles = createStyles(theme);
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 960;
+  const styles = createStyles(theme, desktopWeb);
   const countdown = useCountdown(store.expiresAt);
   const [paymentLoading, setPaymentLoading] = useState(false);
 
@@ -47,6 +53,7 @@ export default function BookingPaymentScreen() {
         const payment = await bookingService.initializePayment(
           store.bookingId,
           Platform.OS !== "web",
+          usesWebCookieSession,
         );
         checkoutUrl = payment.checkoutUrl;
         await store.updatePendingPayment({ txRef: payment.txRef, checkoutUrl });
@@ -55,7 +62,7 @@ export default function BookingPaymentScreen() {
     } catch (error) {
       Alert.alert(
         "Payment unavailable",
-        error instanceof Error ? error.message : "Unable to open payment page. Please try again.",
+        getUserErrorMessage(error, "The payment page could not be opened. Please try again."),
       );
     } finally {
       setPaymentLoading(false);
@@ -103,7 +110,7 @@ export default function BookingPaymentScreen() {
     } catch (error) {
       Alert.alert(
         "Unable to cancel booking",
-        error instanceof Error ? error.message : String(error),
+        getUserErrorMessage(error, "Your booking could not be cancelled. Please try again."),
       );
     }
   };
@@ -202,7 +209,7 @@ export default function BookingPaymentScreen() {
   );
 }
 
-const createStyles = (theme: ThemePalette) =>
+const createStyles = (theme: ThemePalette, desktopWeb: boolean) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
     content: { flex: 1, padding: 24 },
@@ -214,7 +221,8 @@ const createStyles = (theme: ThemePalette) =>
     },
 
     heading: {
-      fontSize: 24,
+      fontSize: desktopWeb ? bookingTypography.pageTitle.fontSize : 24,
+      lineHeight: desktopWeb ? bookingTypography.pageTitle.lineHeight : undefined,
       fontWeight: "700",
       color: theme.foreground,
       marginBottom: 8,
@@ -235,7 +243,11 @@ const createStyles = (theme: ThemePalette) =>
       marginBottom: 20,
     },
     timerCardUrgent: { backgroundColor: "#fff3e0" },
-    timerLabel: { fontSize: 13, color: theme.muted, marginBottom: 8 },
+    timerLabel: {
+      fontSize: desktopWeb ? bookingTypography.caption.fontSize : 13,
+      color: theme.muted,
+      marginBottom: 8,
+    },
     timerValue: {
       fontSize: 42,
       fontWeight: "700",
@@ -259,7 +271,16 @@ const createStyles = (theme: ThemePalette) =>
       marginBottom: 4,
     },
     summaryPackage: { fontSize: 14, color: theme.muted, marginBottom: 4 },
-    summarySlot: { fontSize: 13, color: theme.muted, marginBottom: 8 },
+    summarySlot: {
+      fontSize: desktopWeb
+        ? bookingTypography.secondary.fontSize
+        : 13,
+      lineHeight: desktopWeb
+        ? bookingTypography.secondary.lineHeight
+        : undefined,
+      color: theme.muted,
+      marginBottom: 8,
+    },
     summaryPrice: { fontSize: 20, fontWeight: "700", color: theme.foreground },
 
     // Chapa button
@@ -272,7 +293,7 @@ const createStyles = (theme: ThemePalette) =>
     },
     chapaBtnText: {
       color: "#fff",
-      fontSize: 17,
+      fontSize: desktopWeb ? bookingTypography.button.fontSize : 17,
       fontWeight: "700",
       marginBottom: 4,
     },
@@ -288,7 +309,8 @@ const createStyles = (theme: ThemePalette) =>
     // Expired
     expiredIcon: { fontSize: 56, marginBottom: 16 },
     expiredTitle: {
-      fontSize: 22,
+      fontSize: desktopWeb ? bookingTypography.pageTitle.fontSize : 22,
+      lineHeight: desktopWeb ? bookingTypography.pageTitle.lineHeight : undefined,
       fontWeight: "700",
       color: theme.foreground,
       marginBottom: 10,
@@ -306,5 +328,9 @@ const createStyles = (theme: ThemePalette) =>
       paddingHorizontal: 32,
       paddingVertical: 14,
     },
-    primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "600" },
+    primaryBtnText: {
+      color: "#fff",
+      fontSize: desktopWeb ? bookingTypography.button.fontSize : 16,
+      fontWeight: "600",
+    },
   });

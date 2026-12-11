@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,20 +10,24 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../hooks/useTheme";
 import { useConversations } from "../../hooks/useConversations";
 import { TabPageHeader } from "../common/TabPageHeader";
 import { ChatConversation, EligibleChatContact } from "../../types/chat.types";
+import ChatScreen from "./ChatScreen";
 
 type InboxFilter = "all" | "unread";
 
 export default function ChatsScreen() {
   const router = useRouter();
   const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === "web" && width >= 1100;
   const {
     conversations,
     eligibleContacts,
@@ -37,6 +41,7 @@ export default function ChatsScreen() {
   } = useConversations();
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [query, setQuery] = useState("");
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const normalizedQuery = query.trim().toLocaleLowerCase();
 
   const visibleConversations = useMemo(
@@ -91,200 +96,301 @@ export default function ChatsScreen() {
     router.push(`/chats/${encodeURIComponent(String(conversation.id))}`);
   };
 
+  useFocusEffect(
+    useCallback(() => {
+      if (isDesktop) setSelectedConversationId(null);
+    }, [isDesktop]),
+  );
+
+  useEffect(() => {
+    if (
+      selectedConversationId &&
+      !conversations.some(
+        (conversation) => String(conversation.id) === selectedConversationId,
+      )
+    ) {
+      setSelectedConversationId(null);
+    }
+  }, [conversations, selectedConversationId]);
+
+  const selectConversation = (conversation: ChatConversation) => {
+    if (isDesktop) setSelectedConversationId(String(conversation.id));
+    else navigateToConversation(conversation);
+  };
+
   const handleOpenContact = async (contact: EligibleChatContact) => {
     const conversation = await openConversation(contact);
-    if (conversation) navigateToConversation(conversation);
+    if (conversation) selectConversation(conversation);
   };
+
+  const unreadCount = conversations.reduce(
+    (count, conversation) => count + conversation.unreadCount,
+    0,
+  );
+  const inboxControls = (
+    <>
+      <View
+        style={[
+          styles.searchBox,
+          isDesktop && styles.desktopSearchBox,
+          { backgroundColor: theme.input, borderColor: theme.border },
+        ]}
+      >
+        <MaterialIcons name="search" size={22} color={theme.muted} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search providers or messages"
+          placeholderTextColor={theme.muted}
+          style={[styles.searchInput, { color: theme.foreground }]}
+          accessibilityLabel="Search provider conversations"
+          returnKeyType="search"
+        />
+        {query.length > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => setQuery("")}
+            hitSlop={10}
+          >
+            <MaterialIcons name="close" size={20} color={theme.muted} />
+          </Pressable>
+        )}
+      </View>
+
+      <View style={[styles.filters, isDesktop && styles.desktopFilters]}>
+        {(["all", "unread"] as const).map((value) => {
+          const selected = filter === value;
+          return (
+            <Pressable
+              key={value}
+              onPress={() => setFilter(value)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              style={[
+                styles.filter,
+                {
+                  backgroundColor: selected ? theme.primary : theme.card,
+                  borderColor: selected ? theme.primary : theme.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.filterText,
+                  { color: selected ? "#FFFFFF" : theme.foreground },
+                ]}
+              >
+                {value === "all" ? "All" : "Unread"}
+              </Text>
+              {value === "unread" && unreadCount > 0 && (
+                <View
+                  style={[
+                    styles.countBadge,
+                    {
+                      backgroundColor: selected ? "#FFFFFF" : theme.primary,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.countText,
+                      { color: selected ? theme.primary : "#FFFFFF" },
+                    ]}
+                  >
+                    {unreadCount}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+
+  const conversationList =
+    loading && conversations.length === 0 ? (
+      <View style={styles.state}>
+        <ActivityIndicator color={theme.primary} size="large" />
+        <Text style={[styles.stateText, { color: theme.muted }]}>
+          Loading your conversations…
+        </Text>
+      </View>
+    ) : error && conversations.length === 0 ? (
+      <View style={styles.state}>
+        <MaterialIcons
+          name="chat-bubble-outline"
+          size={36}
+          color={theme.muted}
+        />
+        <Text style={[styles.stateText, { color: theme.error }]}>{error}</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void refresh()}
+          style={[styles.retryButton, { backgroundColor: theme.primary }]}
+        >
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      </View>
+    ) : (
+      <FlatList
+        style={isDesktop ? styles.desktopConversationList : undefined}
+        data={visibleConversations}
+        keyExtractor={(item) => String(item.id)}
+        contentContainerStyle={[
+          styles.listContent,
+          isDesktop && styles.desktopListContent,
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void refresh()}
+            tintColor={theme.primary}
+          />
+        }
+        ListHeaderComponent={
+          startableContacts.length > 0 ? (
+            <View style={[styles.section, isDesktop && styles.desktopSection]}>
+              <Text style={[styles.sectionTitle, { color: theme.foreground }]}>
+                Eligible providers
+              </Text>
+              {startableContacts.map((contact) => {
+                const key = `${contact.bookingId ?? ""}:${contact.purchaseId ?? ""}`;
+                const opening = openingKey === key;
+                return (
+                  <ContactRow
+                    key={`${key}:${contact.id}`}
+                    contact={contact}
+                    opening={opening}
+                    onPress={() => void handleOpenContact(contact)}
+                  />
+                );
+              })}
+            </View>
+          ) : null
+        }
+        renderItem={({ item }) => (
+          <ConversationRow
+            conversation={item}
+            onPress={() => selectConversation(item)}
+            selected={
+              isDesktop && String(item.id) === selectedConversationId
+            }
+          />
+        )}
+        ListEmptyComponent={
+          startableContacts.length > 0 ? null : (
+            <View style={styles.empty}>
+              <MaterialIcons name="forum" size={38} color={theme.muted} />
+              <Text style={[styles.emptyTitle, { color: theme.foreground }]}>
+                {filter === "unread"
+                  ? "No unread messages"
+                  : "No conversations yet"}
+              </Text>
+              <Text style={[styles.stateText, { color: theme.muted }]}>
+                {filter === "unread"
+                  ? "You’re all caught up."
+                  : "Provider chats appear here when the backend confirms an eligible booking or purchase."}
+              </Text>
+            </View>
+          )
+        }
+        ListFooterComponent={
+          error && conversations.length > 0 ? (
+            <Text style={[styles.errorText, { color: theme.error }]}>
+              {error}
+            </Text>
+          ) : null
+        }
+      />
+    );
+
+  const inboxNotices = (
+    <>
+      {actionError && (
+        <Text style={[styles.errorText, { color: theme.error }]}>
+          {actionError}
+        </Text>
+      )}
+      {error && conversations.length > 0 ? (
+        <Text style={[styles.offlineNote, { color: theme.muted }]}>
+          Offline — showing saved conversations. Pull to refresh when you’re
+          back online.
+        </Text>
+      ) : null}
+    </>
+  );
 
   return (
     <SafeAreaView edges={["top"]} style={[styles.safe, { backgroundColor: theme.background }]}>
-      <View style={styles.viewport}>
-        <TabPageHeader title="Chats" subtitle="Your conversations" />
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: theme.input, borderColor: theme.border },
-          ]}
-        >
-          <MaterialIcons name="search" size={22} color={theme.muted} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search providers or messages"
-            placeholderTextColor={theme.muted}
-            style={[styles.searchInput, { color: theme.foreground }]}
-            accessibilityLabel="Search provider conversations"
-            returnKeyType="search"
-          />
-          {query.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              onPress={() => setQuery("")}
-              hitSlop={10}
+      <View style={[styles.viewport, isDesktop && styles.desktopViewport]}>
+        {isDesktop ? (
+          <View style={styles.desktopLayout}>
+            <View
+              style={[
+                styles.desktopInboxPanel,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
             >
-              <MaterialIcons name="close" size={20} color={theme.muted} />
-            </Pressable>
-          )}
-        </View>
-
-        <View style={styles.filters}>
-          {(["all", "unread"] as const).map((value) => {
-            const selected = filter === value;
-            const unreadCount = conversations.reduce(
-              (count, conversation) => count + conversation.unreadCount,
-              0,
-            );
-            return (
-              <Pressable
-                key={value}
-                onPress={() => setFilter(value)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                style={[
-                  styles.filter,
-                  {
-                    backgroundColor: selected ? theme.primary : theme.card,
-                    borderColor: selected ? theme.primary : theme.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterText,
-                    { color: selected ? "#FFFFFF" : theme.foreground },
-                  ]}
-                >
-                  {value === "all" ? "All" : "Unread"}
+              <View style={styles.desktopInboxHeader}>
+                <Text style={[styles.desktopTitle, { color: theme.foreground }]}>
+                  Chats
                 </Text>
-                {value === "unread" && unreadCount > 0 && (
-                  <View
-                    style={[
-                      styles.countBadge,
-                      {
-                        backgroundColor: selected ? "#FFFFFF" : theme.primary,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.countText,
-                        { color: selected ? theme.primary : "#FFFFFF" },
-                      ]}
-                    >
-                      {unreadCount}
+                <Text style={[styles.desktopSubtitle, { color: theme.muted }]}>
+                  Your conversations
+                </Text>
+              </View>
+              {inboxControls}
+              {inboxNotices}
+              {conversationList}
+            </View>
+            <View
+              style={[
+                styles.desktopThreadPanel,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+            >
+              {(() => {
+                const selectedConversation = conversations.find(
+                  (conversation) =>
+                    String(conversation.id) === selectedConversationId,
+                );
+                return selectedConversation ? (
+                  <ChatScreen
+                    conversation={selectedConversation}
+                    conversationId={String(selectedConversation.id)}
+                    embedded
+                  />
+                ) : (
+                  <View style={styles.desktopThreadEmpty}>
+                    <MaterialIcons
+                      name="forum"
+                      size={42}
+                      color={theme.muted}
+                    />
+                    <Text style={[styles.emptyTitle, { color: theme.foreground }]}>
+                      {conversations.length
+                        ? "No conversation selected"
+                        : "No conversations yet"}
+                    </Text>
+                    <Text style={[styles.stateText, { color: theme.muted }]}>
+                      {conversations.length
+                        ? "Select a provider conversation to view your messages."
+                        : "When you can message a provider, your conversation will appear here."}
                     </Text>
                   </View>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {actionError && (
-          <Text style={[styles.errorText, { color: theme.error }]}>
-            {actionError}
-          </Text>
-        )}
-        {error && conversations.length > 0 ? (
-          <Text style={[styles.offlineNote, { color: theme.muted }]}>
-            Offline — showing saved conversations. Pull to refresh when you’re
-            back online.
-          </Text>
-        ) : null}
-        {loading && conversations.length === 0 ? (
-          <View style={styles.state}>
-            <ActivityIndicator color={theme.primary} size="large" />
-            <Text style={[styles.stateText, { color: theme.muted }]}>
-              Loading your conversations…
-            </Text>
-          </View>
-        ) : error && conversations.length === 0 ? (
-          <View style={styles.state}>
-            <MaterialIcons
-              name="chat-bubble-outline"
-              size={36}
-              color={theme.muted}
-            />
-            <Text style={[styles.stateText, { color: theme.error }]}>
-              {error}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void refresh()}
-              style={[styles.retryButton, { backgroundColor: theme.primary }]}
-            >
-              <Text style={styles.retryText}>Retry</Text>
-            </Pressable>
+                );
+              })()}
+            </View>
           </View>
         ) : (
-          <FlatList
-            data={visibleConversations}
-            keyExtractor={(item) => String(item.id)}
-            contentContainerStyle={styles.listContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={() => void refresh()}
-                tintColor={theme.primary}
-              />
-            }
-            ListHeaderComponent={
-              startableContacts.length > 0 ? (
-                <View style={styles.section}>
-                  <Text
-                    style={[styles.sectionTitle, { color: theme.foreground }]}
-                  >
-                    Eligible providers
-                  </Text>
-                  {startableContacts.map((contact) => {
-                    const key = `${contact.bookingId ?? ""}:${contact.purchaseId ?? ""}`;
-                    const opening = openingKey === key;
-                    return (
-                      <ContactRow
-                        key={`${key}:${contact.id}`}
-                        contact={contact}
-                        opening={opening}
-                        onPress={() => void handleOpenContact(contact)}
-                      />
-                    );
-                  })}
-                </View>
-              ) : null
-            }
-            renderItem={({ item }) => (
-              <ConversationRow
-                conversation={item}
-                onPress={() => navigateToConversation(item)}
-              />
-            )}
-            ListEmptyComponent={
-              startableContacts.length > 0 ? null : (
-                <View style={styles.empty}>
-                  <MaterialIcons name="forum" size={38} color={theme.muted} />
-                  <Text
-                    style={[styles.emptyTitle, { color: theme.foreground }]}
-                  >
-                    {filter === "unread"
-                      ? "No unread messages"
-                      : "No provider conversations"}
-                  </Text>
-                  <Text style={[styles.stateText, { color: theme.muted }]}>
-                    {filter === "unread"
-                      ? "You’re all caught up."
-                      : "Provider chats appear here when the backend confirms an eligible booking or purchase."}
-                  </Text>
-                </View>
-              )
-            }
-            ListFooterComponent={
-              error && conversations.length > 0 ? (
-                <Text style={[styles.errorText, { color: theme.error }]}>
-                  {error}
-                </Text>
-              ) : null
-            }
-          />
+          <>
+            <TabPageHeader title="Chats" subtitle="Your conversations" />
+            {inboxControls}
+            {inboxNotices}
+            {conversationList}
+          </>
         )}
       </View>
     </SafeAreaView>
@@ -293,16 +399,25 @@ export default function ChatsScreen() {
   function ConversationRow({
     conversation,
     onPress,
+    selected,
   }: {
     conversation: ChatConversation;
     onPress: () => void;
+    selected: boolean;
   }) {
     return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${conversation.contact.name}, ${conversation.unreadCount} unread messages`}
         onPress={onPress}
-          style={[styles.conversationRow, { backgroundColor: theme.card, borderColor: theme.border }]}
+        style={[
+          styles.conversationRow,
+          isDesktop && styles.desktopConversationRow,
+          {
+            backgroundColor: selected ? theme.soft : theme.card,
+            borderColor: theme.border,
+          },
+        ]}
       >
         <Avatar contact={conversation.contact} />
         <View style={styles.rowCopy}>
@@ -463,6 +578,74 @@ const styles = StyleSheet.create({
     maxWidth: 640,
     alignSelf: "center",
     paddingBottom: 100,
+  },
+  desktopViewport: {
+    maxWidth: 1960,
+    paddingHorizontal: 28,
+    paddingTop: 28,
+    paddingBottom: 24,
+  },
+  desktopLayout: {
+    flex: 1,
+    minHeight: 0,
+    flexDirection: "row",
+    gap: 20,
+  },
+  desktopInboxPanel: {
+    width: "35%",
+    minWidth: 320,
+    maxWidth: 420,
+    borderWidth: 1,
+    borderRadius: 16,
+    overflow: "hidden",
+  },
+  desktopThreadPanel: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 1,
+    borderRadius: 16,
+    overflow: "hidden",
+  },
+  desktopInboxHeader: {
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+    gap: 3,
+  },
+  desktopTitle: { fontSize: 28, lineHeight: 34, fontWeight: "800" },
+  desktopSubtitle: { fontSize: 14, lineHeight: 20 },
+  desktopSearchBox: {
+    marginHorizontal: 18,
+    marginTop: 0,
+    minHeight: 48,
+    borderRadius: 12,
+  },
+  desktopFilters: {
+    paddingHorizontal: 18,
+    paddingBottom: 14,
+  },
+  desktopConversationList: { flex: 1 },
+  desktopListContent: {
+    flexGrow: 1,
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
+  desktopSection: { paddingHorizontal: 18 },
+  desktopConversationRow: {
+    minHeight: 86,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderRadius: 0,
+    paddingVertical: 15,
+    paddingHorizontal: 18,
+    marginBottom: 0,
+  },
+  desktopThreadEmpty: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: 28,
   },
   header: {
     flexDirection: "row",

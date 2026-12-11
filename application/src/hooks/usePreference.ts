@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import preferenceService from "../services/preference.service";
 import { Preference } from "../types/user.types";
 import { useAuthStore } from "../store/auth.store";
+import { getUserErrorMessage } from "../utils/apiError";
 
 export const usePreference = ()=>{
     const [error, setError] = useState<string|null>(null);
@@ -35,9 +36,8 @@ export const usePreference = ()=>{
             if (currentUser) {
                 await updatePref({ ...currentUser, preference: pref }, token);
             }
-        } catch (error: any) {
-            console.log("Save Preference Error: ",error?.message);
-            setError("Unable To Save Update")
+        } catch (error: unknown) {
+            setError(getUserErrorMessage(error, "Your preferences could not be saved. Please try again."));
         }finally{
             setSaving(false)
         }

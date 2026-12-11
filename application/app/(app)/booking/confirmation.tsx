@@ -6,6 +6,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Platform,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState, useEffect, useRef } from "react";
@@ -26,6 +28,8 @@ import { useAuthStore } from "../../../src/store/auth.store";
 import { saveOfflineConfirmedBooking } from "../../../src/services/bookingCache.service";
 import type { MyBooking } from "../../../src/types/booking.types";
 import { MemberPassQr } from "../../../src/components/common/MemberPassQr";
+import { bookingTypography } from "../../../src/components/booking/bookingTypography";
+import { getUserErrorMessage } from "../../../src/utils/apiError";
 
 const POLL_INTERVAL_MS = 60_000;
 
@@ -35,10 +39,13 @@ export default function ConfirmationScreen() {
   const store = useBookingStore();
   const memberId = useAuthStore((state) => state.user?.id);
   const { theme } = useTheme();
-  const styles = createStyles(theme);
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 960;
+  const styles = createStyles(theme, desktopWeb);
   const countdown = useCountdown(store.expiresAt);
 
   const [status, setStatus] = useState<PaymentStatus>("pending");
+  const [automaticChecks, setAutomaticChecks] = useState(true);
   const [needsManualRefund, setNeedsManualRefund] = useState(false);
   const [result, setResult] = useState<VerifyPaymentResult | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<BookingState | null>(
@@ -74,9 +81,10 @@ export default function ConfirmationScreen() {
         if (resolved === "success") {
           const confirmedStore = {
             ...store,
-            totalAmount: raw.paymentAmount == null
-              ? store.totalAmount
-              : Number(raw.paymentAmount),
+            totalAmount:
+              raw.paymentAmount == null
+                ? store.totalAmount
+                : Number(raw.paymentAmount),
           };
           setConfirmedBooking(confirmedStore);
         }
@@ -120,13 +128,7 @@ export default function ConfirmationScreen() {
         if (resolved === "success") await store.clearPendingBooking();
       }
     } catch (err) {
-      setError(
-        typeof err === "string"
-          ? err
-          : err instanceof Error
-            ? err.message
-            : "Unable to verify payment right now",
-      );
+      setError(getUserErrorMessage(err, "Payment status could not be verified. Please try again."));
     } finally {
       verifyInFlightRef.current = false;
     }
@@ -134,15 +136,27 @@ export default function ConfirmationScreen() {
 
   useEffect(() => {
     verify();
-    intervalRef.current = setInterval(verify, POLL_INTERVAL_MS);
     return () => stopPolling();
   }, [tx_ref]);
 
   useEffect(() => {
-    if (countdown.isExpired && status === "pending") {
+    if (!automaticChecks || status !== "pending") {
+      stopPolling();
+      return undefined;
+    }
+    const timer = setInterval(verify, POLL_INTERVAL_MS);
+    intervalRef.current = timer;
+    return () => {
+      clearInterval(timer);
+      if (intervalRef.current === timer) intervalRef.current = null;
+    };
+  }, [tx_ref, automaticChecks, status]);
+
+  useEffect(() => {
+    if (automaticChecks && countdown.isExpired && status === "pending") {
       verify();
     }
-  }, [countdown.isExpired]);
+  }, [countdown.isExpired, automaticChecks, status]);
 
   if (!tx_ref) {
     return (
@@ -159,7 +173,26 @@ export default function ConfirmationScreen() {
   }
 
   if (status === "pending") {
-    return <PendingState countdown={countdown} error={error} styles={styles} />;
+    return (
+      <PendingState
+        countdown={countdown}
+        error={error}
+        styles={styles}
+        automaticChecks={automaticChecks}
+        onStopChecks={() => {
+          stopPolling();
+          setAutomaticChecks(false);
+        }}
+        onResumeChecks={() => setAutomaticChecks(true)}
+        onCheckNow={() => {
+          void verify();
+        }}
+        onBookings={() => {
+          stopPolling();
+          router.replace("/(drawer)/(tabs)/bookings");
+        }}
+      />
+    );
   }
 
   if (status === "success") {
@@ -187,12 +220,21 @@ export default function ConfirmationScreen() {
             const payment = await bookingService.initializePayment(
               store.bookingId,
               true,
+              false,
             );
-            await store.updatePendingPayment({ txRef: payment.txRef, checkoutUrl: payment.checkoutUrl });
+            await store.updatePendingPayment({
+              txRef: payment.txRef,
+              checkoutUrl: payment.checkoutUrl,
+            });
             stopPolling();
             router.replace("/booking/payment");
           } catch (retryError) {
-            setError(retryError instanceof Error ? retryError.message : String(retryError));
+            setError(
+              getUserErrorMessage(
+                retryError,
+                "Payment could not be initialized. Please try again.",
+              ),
+            );
           }
         }
       }}
@@ -212,17 +254,37 @@ const PendingState = ({
   countdown,
   error,
   styles,
+  automaticChecks,
+  onStopChecks,
+  onResumeChecks,
+  onCheckNow,
+  onBookings,
 }: {
   countdown: ReturnType<typeof useCountdown>;
   error: string | null;
   styles: ConfirmationStyles;
+  automaticChecks: boolean;
+  onStopChecks: () => void;
+  onResumeChecks: () => void;
+  onCheckNow: () => void;
+  onBookings: () => void;
 }) => (
   <View style={styles.centered}>
-    <ActivityIndicator size="large" color="#111" style={{ marginBottom: 24 }} />
-    <Text style={styles.pendingTitle}>Verifying Payment</Text>
+    {automaticChecks ? (
+      <ActivityIndicator
+        size="large"
+        color="#111"
+        style={{ marginBottom: 24 }}
+      />
+    ) : null}
+    <Text style={styles.pendingTitle}>
+      {automaticChecks ? "Verifying Payment" : "Payment status pending"}
+    </Text>
     <Text style={styles.pendingMessage}>
       We're confirming your payment with Chapa.{"\n"}
-      This page checks automatically every minute.
+      {automaticChecks
+        ? "This page checks automatically every minute."
+        : "Automatic checks are paused. Your payment and booking have not been cancelled."}
     </Text>
     <View
       style={[
@@ -243,10 +305,50 @@ const PendingState = ({
     </View>
     {error ? (
       <Text style={styles.pendingMessage}>
-        {error} We’ll retry automatically.
+        {error}{" "}
+        {automaticChecks
+          ? "We’ll retry automatically."
+          : "Automatic checks are paused."}
       </Text>
     ) : null}
-    <Text style={styles.checkingNote}>Checking every minute</Text>
+    <Text style={styles.checkingNote}>
+      {automaticChecks ? "Checking every minute" : "Automatic checks paused"}
+    </Text>
+    {automaticChecks ? (
+      <TouchableOpacity
+        onPress={onStopChecks}
+        style={styles.pendingSecondaryBtn}
+      >
+        <Text style={styles.pendingSecondaryBtnText}>
+          Stop automatic checks
+        </Text>
+      </TouchableOpacity>
+    ) : (
+      <View style={styles.pendingActions}>
+        <TouchableOpacity
+          onPress={onCheckNow}
+          style={styles.pendingSecondaryBtn}
+        >
+          <Text style={styles.pendingSecondaryBtnText}>Check payment now</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onResumeChecks}
+          style={styles.pendingSecondaryBtn}
+        >
+          <Text style={styles.pendingSecondaryBtnText}>
+            Resume automatic checks
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onBookings}
+          style={styles.pendingSecondaryBtn}
+        >
+          <Text style={styles.pendingSecondaryBtnText}>
+            Return to My Bookings
+          </Text>
+        </TouchableOpacity>
+      </View>
+    )}
   </View>
 );
 
@@ -286,7 +388,9 @@ const SuccessState = ({
           <View style={styles.successIconCircle}>
             <Text style={styles.successIcon}>✓</Text>
           </View>
-          <Text style={styles.successTitle}>{needsManualRefund ? "Payment received" : "Booking Confirmed!"}</Text>
+          <Text style={styles.successTitle}>
+            {needsManualRefund ? "Payment received" : "Booking Confirmed!"}
+          </Text>
         </View>
         <Text style={styles.successMessage}>
           {needsManualRefund
@@ -344,16 +448,21 @@ const SuccessState = ({
         />
         <DetailRow
           label="Amount Paid"
-          value={store.totalAmount != null && store.totalAmount > 0
-            ? `ETB ${store.totalAmount.toFixed(2)}`
-            : "Amount unavailable"}
+          value={
+            store.totalAmount != null && store.totalAmount > 0
+              ? `ETB ${store.totalAmount.toFixed(2)}`
+              : "Amount unavailable"
+          }
           theme={theme}
         />
       </View>
 
       {needsManualRefund ? (
         <View style={styles.refundReviewNotice}>
-          <Text style={styles.refundReviewText}>Refund under review. The amount below is the amount recorded as paid.</Text>
+          <Text style={styles.refundReviewText}>
+            Refund under review. The amount below is the amount recorded as
+            paid.
+          </Text>
         </View>
       ) : null}
 
@@ -464,7 +573,7 @@ const detailStyles = StyleSheet.create({
 });
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
-const createStyles = (theme: ThemePalette) =>
+const createStyles = (theme: ThemePalette, desktopWeb: boolean) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
     content: { padding: 24, alignItems: "center" },
@@ -476,7 +585,8 @@ const createStyles = (theme: ThemePalette) =>
       backgroundColor: theme.background,
     },
     pendingTitle: {
-      fontSize: 20,
+      fontSize: desktopWeb ? bookingTypography.pageTitle.fontSize : 20,
+      lineHeight: desktopWeb ? bookingTypography.pageTitle.lineHeight : undefined,
       fontWeight: "700",
       color: theme.foreground,
       marginBottom: 10,
@@ -499,6 +609,24 @@ const createStyles = (theme: ThemePalette) =>
     countdownText: { fontSize: 16, fontWeight: "600", color: theme.muted },
     countdownTextUrgent: { color: theme.error },
     checkingNote: { fontSize: 12, color: theme.subtle },
+    pendingActions: { width: "100%", gap: 10, marginTop: 20 },
+    pendingSecondaryBtn: {
+      minHeight: 46,
+      width: "100%",
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      backgroundColor: theme.card,
+      paddingHorizontal: 16,
+      marginTop: 10,
+    },
+    pendingSecondaryBtnText: {
+      color: theme.foreground,
+      fontSize: 14,
+      fontWeight: "600",
+    },
     refundReviewNotice: {
       width: "100%",
       borderRadius: 12,
@@ -520,7 +648,8 @@ const createStyles = (theme: ThemePalette) =>
     },
     successIcon: { fontSize: 34, color: theme.success },
     successTitle: {
-      fontSize: 24,
+      fontSize: desktopWeb ? bookingTypography.pageTitle.fontSize : 24,
+      lineHeight: desktopWeb ? bookingTypography.pageTitle.lineHeight : undefined,
       fontWeight: "700",
       color: theme.foreground,
     },
@@ -555,7 +684,8 @@ const createStyles = (theme: ThemePalette) =>
 
     failedIcon: { fontSize: 52, color: theme.error, marginBottom: 16 },
     failedTitle: {
-      fontSize: 22,
+      fontSize: desktopWeb ? bookingTypography.pageTitle.fontSize : 22,
+      lineHeight: desktopWeb ? bookingTypography.pageTitle.lineHeight : undefined,
       fontWeight: "700",
       color: theme.foreground,
       marginBottom: 10,
@@ -577,9 +707,16 @@ const createStyles = (theme: ThemePalette) =>
       width: "100%",
       marginBottom: 12,
     },
-    primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "600" },
+    primaryBtnText: {
+      color: "#fff",
+      fontSize: desktopWeb ? bookingTypography.button.fontSize : 16,
+      fontWeight: "600",
+    },
     secondaryBtn: { alignItems: "center", padding: 12, width: "100%" },
-    secondaryBtnText: { color: theme.muted, fontSize: 15 },
+    secondaryBtnText: {
+      color: theme.muted,
+      fontSize: desktopWeb ? bookingTypography.button.fontSize : 15,
+    },
     successHead: {
       flex: 1,
       flexDirection: "row",

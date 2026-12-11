@@ -22,17 +22,32 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../hooks/useTheme";
 import { useConversations } from "../../hooks/useConversations";
 import { useConversationMessages } from "../../hooks/useConversationMessages";
-import { ChatMessage } from "../../types/chat.types";
+import { ChatConversation, ChatMessage } from "../../types/chat.types";
 import { providerService } from "../../services/provider.service";
 import { sessionService } from "../../services/session.service";
 import type { ProviderSession } from "../../types/session.types";
 import { VideoReportSheet } from "../videos/VideoReportSheet";
 import { youtubeThumbnailUrl, youtubeVideoId } from "../../utils/youtube";
 import { conversationService } from "../../services/conversation.service";
+import { getUserErrorMessage } from "../../utils/apiError";
 
-export default function ChatScreen() {
+type ChatScreenProps = {
+  conversationId?: string | null;
+  conversation?: ChatConversation;
+  embedded?: boolean;
+};
+
+export default function ChatScreen({
+  conversationId: conversationIdProp,
+  conversation: conversationProp,
+  embedded = false,
+}: ChatScreenProps = {}) {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
-  const conversationId = Array.isArray(id) ? id[0] : (id ?? null);
+  const routeConversationId = Array.isArray(id) ? id[0] : (id ?? null);
+  const conversationId =
+    conversationIdProp === undefined
+      ? routeConversationId
+      : conversationIdProp;
   const router = useRouter();
   const { theme } = useTheme();
   const {
@@ -40,13 +55,12 @@ export default function ChatScreen() {
     loading: inboxLoading,
     error: inboxError,
     refresh: refreshInbox,
-  } = useConversations();
+  } = useConversations({ enabled: !conversationProp });
   const conversation = useMemo(
-    () =>
-      conversations.find(
-        (item) => String(item.id) === String(conversationId ?? ""),
-      ) ?? null,
-    [conversationId, conversations],
+    () => conversationProp ?? conversations.find(
+      (item) => String(item.id) === String(conversationId ?? ""),
+    ) ?? null,
+    [conversationId, conversationProp, conversations],
   );
   const {
     messages,
@@ -85,6 +99,7 @@ export default function ChatScreen() {
   const [reviewComment, setReviewComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewLoadError, setReviewLoadError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const focusedOnce = useRef(false);
   const animateChatLayout = () =>
@@ -106,6 +121,7 @@ export default function ChatScreen() {
       if (focusedOnce.current && conversation) void refresh();
       focusedOnce.current = true;
       if (conversation) {
+        setReviewLoadError(null);
         void sessionService
           .getMine()
           .then((sessions) => {
@@ -119,7 +135,15 @@ export default function ChatScreen() {
               ),
             );
           })
-          .catch(() => setCompletedUnratedSessions([]));
+          .catch((error: unknown) => {
+            setCompletedUnratedSessions([]);
+            setReviewLoadError(
+              getUserErrorMessage(
+                error,
+                "Eligible sessions for review could not be loaded. Please try again.",
+              ),
+            );
+          });
       }
       return undefined;
     }, [conversation, refresh]),
@@ -170,13 +194,7 @@ export default function ChatScreen() {
       setReviewComment("");
       setReviewRating(5);
     } catch (failure) {
-      setReviewError(
-        typeof failure === "string"
-          ? failure
-          : failure instanceof Error
-            ? failure.message
-            : "Unable to submit your rating.",
-      );
+      setReviewError(getUserErrorMessage(failure, "Your rating could not be submitted. Please try again."));
     } finally {
       setSubmittingReview(false);
     }
@@ -226,25 +244,30 @@ export default function ChatScreen() {
     message.senderType.toUpperCase() === "MEMBER";
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+    <SafeAreaView
+      edges={embedded ? [] : ["top"]}
+      style={[styles.safe, { backgroundColor: theme.background }]}
+    >
       <KeyboardAvoidingView
-        style={styles.screen}
+        style={[styles.screen, embedded && styles.embeddedScreen]}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 80 : 0}
       >
         <View style={[styles.header, { borderBottomColor: theme.border }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to chats"
-            onPress={goBack}
-            style={styles.backButton}
-          >
-            <MaterialIcons
-              name="arrow-back-ios"
-              size={22}
-              color={theme.foreground}
-            />
-          </Pressable>
+          {!embedded ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to chats"
+              onPress={goBack}
+              style={styles.backButton}
+            >
+              <MaterialIcons
+                name="arrow-back-ios"
+                size={22}
+                color={theme.foreground}
+              />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`View ${conversation?.contact.name ?? "provider"} profile`}
@@ -400,6 +423,11 @@ export default function ChatScreen() {
                 </Text>
               </View>
             ) : null}
+            {reviewLoadError ? (
+              <Text style={{ color: theme.error, padding: 12 }}>
+                {reviewLoadError}
+              </Text>
+            ) : null}
             {completedUnratedSessions.map((session) => (
               <Pressable
                 key={session.id}
@@ -470,11 +498,26 @@ export default function ChatScreen() {
                 ) : null
               }
               ListEmptyComponent={
-                <Text style={[styles.stateText, { color: theme.muted }]}>
-                  {conversation.eligible
-                    ? "No messages yet. Start the conversation below."
-                    : "No messages in this conversation yet."}
-                </Text>
+                <View style={styles.emptyMessageState}>
+                  <MaterialIcons
+                    name="forum"
+                    size={42}
+                    color={theme.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.emptyMessageTitle,
+                      { color: theme.foreground },
+                    ]}
+                  >
+                    No conversation yet
+                  </Text>
+                  <Text style={[styles.stateText, { color: theme.muted }]}>
+                    {conversation.eligible
+                      ? "Send a message below to start chatting."
+                      : "There are no messages in this conversation yet."}
+                  </Text>
+                </View>
               }
               renderItem={({ item }) => {
                 const fromMember = isMemberMessage(item);
@@ -857,7 +900,7 @@ export default function ChatScreen() {
         const messageId = reportVideoMessageId;
         setReportVideoMessageId(null);
         if (!conversation || !messageId) return;
-        void conversationService.reportVideo(conversation.id, messageId, reason).then(() => Alert.alert('Report sent', 'An admin will review this video.')).catch((failure) => Alert.alert('Unable to report video', failure instanceof Error ? failure.message : 'Please try again.'));
+        void conversationService.reportVideo(conversation.id, messageId, reason).then(() => Alert.alert('Report sent', 'An admin will review this video.')).catch((failure: unknown) => Alert.alert('Unable to report video', getUserErrorMessage(failure, 'The video could not be reported. Please try again.')));
       }} />
     </SafeAreaView>
   );
@@ -884,7 +927,8 @@ function formatMessageTime(value: string) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  screen: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
+  screen: { flex: 1, width: "100%", maxWidth: 1960, alignSelf: "center" },
+  embeddedScreen: { maxWidth: "100%", alignSelf: "stretch" },
   header: {
     minHeight: 76,
     paddingHorizontal: 14,
@@ -918,7 +962,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   messages: { flexGrow: 1, padding: 16, gap: 15 },
-  emptyMessages: { justifyContent: "center" },
+  emptyMessages: { alignItems: "center", justifyContent: "center" },
+  emptyMessageState: {
+    alignItems: "center",
+    gap: 10,
+    maxWidth: 360,
+  },
+  emptyMessageTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   loadOlder: { alignSelf: "center", padding: 10 },
   messageGroup: { maxWidth: "86%", gap: 5 },
   incomingGroup: { alignSelf: "flex-start" },

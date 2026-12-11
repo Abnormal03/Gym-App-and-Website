@@ -197,7 +197,7 @@ export default function ChatbotScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  screen: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
+  screen: { flex: 1, width: "100%", maxWidth: 1960, alignSelf: "center" },
   localeRow: { flexDirection: "row", gap: 10, padding: 16 },
   locale: {
     borderWidth: 1,

@@ -10,6 +10,7 @@ import {
   StyleProp,
   ViewStyle,
   Platform,
+  useWindowDimensions,
 } from "react-native";
 import { useState, useEffect, useRef } from "react";
 import { useAuthStore } from "../../src/store/auth.store";
@@ -23,8 +24,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { userService } from "../../src/services/user.service";
+import { MemberAccountShell } from "../../src/components/common/MemberAccountShell";
+import { getUserErrorMessage } from "../../src/utils/apiError";
 
 export default function SettingsScreen() {
+  const { width } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && width >= 1100;
   const {
     theme,
     preference: themePreference,
@@ -97,7 +102,7 @@ export default function SettingsScreen() {
         enabled
           ? "Could not enable notifications"
           : "Could not update notifications",
-        error instanceof Error ? error.message : "Please try again.",
+        getUserErrorMessage(error, "Your notification settings could not be updated. Please try again."),
       );
     } finally {
       setPushSaving(false);
@@ -169,11 +174,11 @@ export default function SettingsScreen() {
               try {
                 await userService.deleteAccount();
                 await useAuthStore.getState().logout();
-                router.replace("/(auth)/login");
+                router.replace(Platform.OS === "web" ? "/" : "/(auth)/login");
               } catch (error) {
                 Alert.alert(
                   "Unable to deactivate account",
-                  error instanceof Error ? error.message : "Please try again.",
+                  getUserErrorMessage(error, "Your account could not be deactivated. Please try again."),
                 );
               }
             })();
@@ -186,6 +191,7 @@ export default function SettingsScreen() {
   const appVersion = Constants.expoConfig?.version ?? "2.1.0";
 
   return (
+    <MemberAccountShell section="settings" title="Settings">
     <SafeAreaView
       edges={["top"]}
       style={[styles.safe, { backgroundColor: colors.bg }]}
@@ -194,7 +200,7 @@ export default function SettingsScreen() {
         style={styles.container}
         contentContainerStyle={styles.content}
       >
-        <ScreenHeader
+        {!desktopWeb ? <ScreenHeader
           title="Settings"
           hideAccountButton
           boxedBackButton
@@ -203,13 +209,14 @@ export default function SettingsScreen() {
             if (router.canGoBack()) router.back();
             else router.replace("/(drawer)/(tabs)");
           }}
-        />
+        /> : null}
         <SettingsSection
           title="Appearance"
           colors={colors}
-          style={{ marginTop: 20, paddingHorizontal: 20 }}
+          desktop={desktopWeb}
+          style={{ marginTop: 20, paddingHorizontal: desktopWeb ? 0 : 20 }}
         >
-          <View style={[styles.themeOptions, { borderColor: colors.border }]}>
+          <View style={[styles.themeOptions, desktopWeb && styles.desktopThemeOptions, { borderColor: colors.border }]}>
             {(["system", "light", "dark"] as const).map((option) => {
               const selected = themePreference === option;
               return (
@@ -242,21 +249,23 @@ export default function SettingsScreen() {
         <SettingsSection
           title="Notifications"
           colors={colors}
-          style={{ paddingHorizontal: 20 }}
+          desktop={desktopWeb}
+          style={{ paddingHorizontal: desktopWeb ? 0 : 20 }}
         >
-          {Platform.OS !== "web" && (
-            <ToggleRow
-              label="Device notifications"
-              description={
-                pushSaving
-                  ? "Updating device registration..."
+          <ToggleRow
+            label="Device notifications"
+            description={
+              pushSaving
+                ? "Updating device registration..."
+                : Platform.OS === "web"
+                  ? "Allow booking and session alerts on this device"
                   : "Allow alerts on this device"
-              }
-              value={pushEnabled}
-              onChange={(enabled) => void updatePushRegistration(enabled)}
-              colors={colors}
-            />
-          )}
+            }
+            value={pushEnabled}
+            onChange={(enabled) => void updatePushRegistration(enabled)}
+            colors={colors}
+            disabled={Platform.OS === "web"}
+          />
           <ToggleRow
             label="Booking confirmations"
             description="When a booking is confirmed"
@@ -327,7 +336,8 @@ export default function SettingsScreen() {
         <SettingsSection
           title="About and support"
           colors={colors}
-          style={{ paddingHorizontal: 20 }}
+          desktop={desktopWeb}
+          style={{ paddingHorizontal: desktopWeb ? 0 : 20 }}
         >
           <InfoRow label="App Version" value={appVersion} colors={colors} />
           <LinkRow
@@ -347,7 +357,8 @@ export default function SettingsScreen() {
         <SettingsSection
           title="Support"
           colors={colors}
-          style={{ paddingHorizontal: 20 }}
+          desktop={desktopWeb}
+          style={{ paddingHorizontal: desktopWeb ? 0 : 20 }}
         >
           <LinkRow
             label="Help Center"
@@ -366,7 +377,8 @@ export default function SettingsScreen() {
         <SettingsSection
           title="Danger Zone"
           colors={colors}
-          style={{ paddingHorizontal: 20 }}
+          desktop={desktopWeb}
+          style={{ paddingHorizontal: desktopWeb ? 0 : 20 }}
         >
           <TouchableOpacity
             onPress={handleDeleteAccount}
@@ -380,6 +392,7 @@ export default function SettingsScreen() {
         <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
+    </MemberAccountShell>
   );
 }
 
@@ -389,14 +402,16 @@ const SettingsSection = ({
   children,
   colors,
   style,
+  desktop = false,
 }: {
   title: string;
   children: React.ReactNode;
   colors: Record<string, string>;
   style?: StyleProp<ViewStyle>;
+  desktop?: boolean;
 }) => (
   <View style={[styles.section, style]}>
-    <Text style={[styles.sectionTitle, { color: colors.muted }]}>{title}</Text>
+    <Text style={[styles.sectionTitle, desktop && styles.desktopSectionTitle, { color: colors.muted }]}>{title}</Text>
     <View
       style={[
         styles.sectionCard,
@@ -419,6 +434,7 @@ const ToggleRow = ({
   onChange,
   colors,
   noBorder = false,
+  disabled = false,
 }: {
   label: string;
   description: string;
@@ -426,6 +442,7 @@ const ToggleRow = ({
   onChange: (v: boolean) => void;
   colors: Record<string, string>;
   noBorder?: boolean;
+  disabled?: boolean;
 }) => (
   <View
     style={[
@@ -442,6 +459,7 @@ const ToggleRow = ({
     <Switch
       value={value}
       onValueChange={onChange}
+      disabled={disabled}
       trackColor={{ false: colors.border, true: colors.primary }}
       thumbColor="#fff"
     />
@@ -522,6 +540,8 @@ const styles = StyleSheet.create({
     marginTop: 0,
     marginBottom: 0,
   },
+  desktopThemeOptions: { width: 250, alignSelf: "flex-start" },
+  desktopSectionTitle: { fontSize: 18, marginBottom: 10 },
   themeOption: {
     flex: 1,
     alignItems: "center",

@@ -4,26 +4,44 @@ import { Availability, Gym, GymDetailsResponse, GymListResponse, GymSearchRespon
 
 const normalizeGymList = (payload: Gym[] | GymListResponse): Gym[] => {
   if (Array.isArray(payload)) return payload;
-  return payload?.gyms ?? [];
+  if (Array.isArray(payload?.gyms)) return payload.gyms;
+  throw new Error('Gym list was missing from the server response. Refresh and try again.');
 };
 
-const normalizeGymDetails = (payload: Gym | GymDetailsResponse): Gym => {
-  if (!('success' in payload) && payload !== null && typeof payload === 'object') {
-    return payload as Gym;
+const normalizeGymDetails = (payload: unknown): Gym => {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Gym details were missing from the server response. Refresh and try again.');
   }
 
-  if ('gymDetails' in payload && payload.gymDetails) {
-    return payload.gymDetails;
-  }
+  const response = payload as Partial<GymDetailsResponse> & Partial<Gym>;
+  if (response.gymDetails) return response.gymDetails;
+  if (!('success' in response)) return response as Gym;
 
-  throw new Error('Gym details not found in API response');
+  throw new Error('Gym details were missing from the server response. Refresh and try again.');
 };
 
-const normalizeAvailability = (payload: Availability | any): Availability=>{
-  if ('available' in payload && payload.available) {
-    return payload.available
+const isAvailability = (value: unknown): value is Availability =>
+  Boolean(
+    value &&
+      typeof value === 'object' &&
+      'available' in value &&
+      typeof value.available === 'number' &&
+      Number.isFinite(value.available) &&
+      'capacity' in value &&
+      typeof value.capacity === 'number' &&
+      Number.isFinite(value.capacity) &&
+      'booked' in value &&
+      typeof value.booked === 'number' &&
+      Number.isFinite(value.booked),
+  );
+
+const normalizeAvailability = (payload: unknown): Availability => {
+  if (payload && typeof payload === 'object' && 'available' in payload) {
+    const nestedAvailability = payload.available;
+    if (isAvailability(nestedAvailability)) return nestedAvailability;
+    if (isAvailability(payload)) return payload;
   }
-  throw new Error('Gym Availability not found in API response')
+  throw new Error('The server did not return complete availability details. Choose another time or try again.');
 }
 
 export const gymService = {
@@ -34,14 +52,14 @@ export const gymService = {
 
   getById: async (id: number): Promise<Gym> => {
     const response = await api.get(`/gyms/${id}`);
-    return normalizeGymDetails(response as unknown as Gym | GymDetailsResponse);
+    return normalizeGymDetails(response);
   },
 
   getAvailability: async (id: number, slotStart: string, slotEnd: string) =>{
     const response = await api.get(`/gyms/${id}/availability`, {
             params: { slot_start: slotStart, slot_end: slotEnd }
           })
-    return normalizeAvailability(response as unknown as Availability | any)
+    return normalizeAvailability(response as unknown)
   },
   searchGyms: async (name: string, location: String): Promise<GymSearchResponse>=>
     api.get(`/gyms/search`, {params:{name, location}})

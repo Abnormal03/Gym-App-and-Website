@@ -8,14 +8,21 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useGlobalSearchParams, useRouter } from "expo-router";
 import { colors, type ThemeMode } from "../../../src/constants/colors";
 import { useTheme } from "../../../src/hooks/useTheme";
 import { Button } from "../../../src/components/common/Button";
+import { ThemeModeToggle } from "../../../src/components/common/ThemeModeToggle";
 import { useAuth } from "../../../src/hooks/useAuthStore";
+import {
+  getMemberAuthScale,
+  MEMBER_AUTH_FONT_SCALE,
+  MemberAuthDesktopLayout,
+} from "../../../src/components/auth/MemberAuthDesktopLayout";
 
 type Props = {
   mode?: ThemeMode;
@@ -28,6 +35,10 @@ export default function SignupScreen({
   onToggleMode,
 }: Props) {
   const { mode: appMode, setMode: setAppMode } = useTheme();
+  const { width } = useWindowDimensions();
+  const isDesktop = Platform.OS === "web" && width >= 1100;
+  const authScale = getMemberAuthScale(width);
+  const fontScale = MEMBER_AUTH_FONT_SCALE;
   const mode = providedMode ?? appMode;
   const p = colors[mode];
   const [show, setShow] = useState(false);
@@ -37,16 +48,24 @@ export default function SignupScreen({
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const router = useRouter();
+  const params = useGlobalSearchParams<{ returnTo?: string | string[] }>();
   const { handleRegister, loading, error } = useAuth();
 
-  const goToLogin = onLogin ?? (() => router.replace("/(auth)/login"));
+  const goToLogin = onLogin ?? (() => router.replace({
+    pathname: "/(auth)/login",
+    params: params.returnTo ? { returnTo: Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo } : {},
+  }));
+  const toggleMode = (nextMode: ThemeMode) => {
+    void setAppMode(nextMode);
+    onToggleMode?.(nextMode);
+  };
   const fields = [
     {
       label: "Full name",
       value: name,
       set: setName,
       icon: "person-outline",
-      placeholder: "Your name",
+      placeholder: "Your full name",
     },
     {
       label: "Email address",
@@ -67,6 +86,123 @@ export default function SignupScreen({
     },
   ] as const;
 
+  if (isDesktop) {
+    return (
+      <MemberAuthDesktopLayout
+        mode={mode}
+        scale={authScale}
+        fontScale={fontScale}
+        onToggleMode={toggleMode}
+        heroTitle="Join and start training."
+        heroDescription="Create a member account to book gyms, trainers and physiotherapists in one place."
+        formWidth={420}
+        footer={
+          <Text style={[s.switch, { color: p.muted, fontSize: 14 * fontScale, marginTop: 20 * authScale }]}>
+            Already have an account?{" "}
+            <Text onPress={goToLogin} style={{ color: p.primary, fontWeight: "700" }}>
+              Sign in
+            </Text>
+          </Text>
+        }
+      >
+        <Text style={[s.desktopTitle, { color: p.foreground, fontSize: 24 * fontScale, lineHeight: 30 * fontScale, letterSpacing: -0.5 * fontScale }]}>Create your account</Text>
+        <Text style={[s.desktopDescription, { color: p.muted, fontSize: 12 * fontScale, lineHeight: 18 * fontScale, marginTop: 1 * authScale, marginBottom: 13 * authScale }]}>Join to book gyms and sessions.</Text>
+
+        {error && (
+          <View
+            style={[
+              s.errorBanner,
+              { backgroundColor: mode === "dark" ? "#431C1A" : "#FDEBE9", gap: 10 * authScale, borderRadius: 14 * authScale, padding: 14 * authScale, marginBottom: 16 * authScale },
+            ]}
+            accessibilityRole="alert"
+          >
+            <Ionicons name="alert-circle-outline" size={16 * authScale} color={p.error} />
+            <Text style={[s.error, { color: p.error, fontSize: 13 * fontScale, lineHeight: 19 * fontScale }]}>{error}</Text>
+          </View>
+        )}
+
+        {fields.map((field) => (
+          <AuthField
+            key={field.label}
+            label={field.label}
+            placeholder={field.placeholder}
+            icon={field.icon}
+            value={field.value}
+            onChangeText={field.set}
+            palette={p}
+            invalid={!!error}
+            keyboardType={"keyboardType" in field ? field.keyboardType : undefined}
+            autoCapitalize={"autoCapitalize" in field ? field.autoCapitalize : undefined}
+            desktop
+            scale={authScale}
+            fontScale={fontScale}
+          />
+        ))}
+        <AuthField
+          label="Password"
+          placeholder="Create a password"
+          icon="lock-closed-outline"
+          value={password}
+          onChangeText={setPassword}
+          palette={p}
+          invalid={!!error}
+          secureTextEntry={!show}
+          desktop
+          scale={authScale}
+          fontScale={fontScale}
+          right={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={show ? "Hide password" : "Show password"}
+              onPress={() => setShow(!show)}
+            >
+              <Ionicons
+                name={show ? "eye-off-outline" : "eye-outline"}
+                size={18 * authScale}
+                color={p.muted}
+              />
+            </Pressable>
+          }
+        />
+        <Button
+          mode={mode}
+          title="Create account"
+          loading={loading}
+          disabled={!checked}
+          onPress={() => handleRegister({ name, email, phone: phone || undefined, password })}
+          style={[s.desktopSubmit, { minHeight: 40 * authScale, height: 40 * authScale, borderRadius: 10 * authScale }]}
+          textStyle={[s.desktopSubmitText, { fontSize: 13 * fontScale }]}
+        />
+        <Pressable
+          style={[s.terms, s.desktopTerms, { gap: 8 * authScale, marginTop: 10 * authScale }]}
+          onPress={() => setChecked(!checked)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked }}
+        >
+          <View
+            style={[
+              s.check,
+              {
+                borderColor: checked ? p.primary : p.border,
+                backgroundColor: checked ? p.primary : "transparent",
+                width: 18 * authScale,
+                height: 18 * authScale,
+                borderRadius: 4 * authScale,
+              },
+            ]}
+          >
+            {checked && <Ionicons name="checkmark" size={12 * authScale} color="#fff" />}
+          </View>
+          <Text style={[s.termsText, s.desktopTermsText, { color: p.muted, fontSize: 11 * fontScale, lineHeight: 16 * fontScale }]}>
+            By continuing you agree to the{" "}
+            <Text style={{ color: p.primary, fontWeight: "700" }}>Terms of Service</Text> and{" "}
+            <Text style={{ color: p.primary, fontWeight: "700" }}>Privacy Policy.</Text>
+          </Text>
+        </Pressable>
+      </MemberAuthDesktopLayout>
+    );
+  }
+
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: p.background }]}>
       <KeyboardAvoidingView
@@ -78,32 +214,11 @@ export default function SignupScreen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View
-            style={[
-              s.themeSwitch,
-              { backgroundColor: p.card, borderColor: p.border },
-            ]}
-          >
-            {(["light", "dark"] as const).map((option) => (
-              <Pressable
-                key={option}
-                onPress={() => {
-                  void setAppMode(option);
-                  onToggleMode?.(option);
-                }}
-                style={[
-                  s.themeOption,
-                  mode === option && { backgroundColor: p.primary },
-                ]}
-              >
-                <Text
-                  style={{ color: mode === option ? "#fff" : p.foreground }}
-                >
-                  {option === "light" ? "Light" : "Dark"}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <ThemeModeToggle
+            mode={mode}
+            compact={Platform.OS === "web"}
+            onChangeMode={toggleMode}
+          />
           <View style={s.brand}>
             <View style={[s.mark, { backgroundColor: p.primary }]}>
               <MaterialCommunityIcons name="dumbbell" size={34} color="#fff" />
@@ -241,22 +356,27 @@ function AuthField({
   right,
   keyboardType,
   autoCapitalize,
+  desktop = false,
+  scale = 1,
+  fontScale = 1,
 }: any) {
   return (
-    <View style={s.fieldWrap}>
+    <View style={[s.fieldWrap, desktop && s.desktopFieldWrap, desktop && { marginBottom: 10 * scale }]}>
       {label ? (
-        <Text style={[s.label, { color: palette.foreground }]}>{label}</Text>
+        <Text style={[s.label, desktop && s.desktopLabel, { color: palette.foreground }, desktop && { fontSize: 11 * fontScale, lineHeight: 15 * fontScale, marginBottom: 4 * scale }]}>{label}</Text>
       ) : null}
       <View
         style={[
           s.field,
+          desktop && s.desktopField,
+          desktop && { height: 41 * scale, borderRadius: 9 * scale, gap: 12 * scale, paddingHorizontal: 12 * scale },
           {
-            backgroundColor: palette.card,
-            borderColor: invalid ? palette.error : "transparent",
+            backgroundColor: desktop ? palette.background : palette.card,
+            borderColor: invalid ? palette.error : desktop ? palette.border : "transparent",
           },
         ]}
       >
-        <Ionicons name={icon} size={17} color={palette.muted} />
+        {!desktop && <Ionicons name={icon} size={17} color={palette.muted} />}
         <TextInput
           accessibilityLabel={label || placeholder}
           placeholder={placeholder}
@@ -267,7 +387,7 @@ function AuthField({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           autoCorrect={false}
-          style={[s.input, { color: palette.foreground }]}
+          style={[s.input, { color: palette.foreground }, desktop && { fontSize: 15 * fontScale }]}
         />
         {right}
       </View>
@@ -286,20 +406,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 14,
     paddingBottom: 24,
-  },
-  themeSwitch: {
-    alignSelf: "flex-end",
-    flexDirection: "row",
-    borderRadius: 22,
-    padding: 3,
-    borderWidth: 1,
-  },
-  themeOption: {
-    minWidth: 48,
-    alignItems: "center",
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: 18,
   },
   brand: { alignItems: "center", marginTop: 6, marginBottom: 23 },
   mark: {
@@ -376,4 +482,13 @@ const s = StyleSheet.create({
     marginTop: 21,
     borderWidth: 1,
   },
+  desktopTitle: { fontSize: 24, lineHeight: 30, fontWeight: "800", letterSpacing: -0.5 },
+  desktopDescription: { fontSize: 12, lineHeight: 18, marginTop: 1, marginBottom: 13 },
+  desktopFieldWrap: { marginBottom: 10 },
+  desktopLabel: { fontSize: 11, lineHeight: 15, marginBottom: 4 },
+  desktopField: { height: 41, borderRadius: 9, borderWidth: 1, paddingHorizontal: 12 },
+  desktopTermsText: { fontSize: 11, lineHeight: 16 },
+  desktopTerms: { marginTop: 10, marginBottom: 0 },
+  desktopSubmit: { minHeight: 40, height: 40, borderRadius: 10, marginTop: 0, shadowOpacity: 0, elevation: 0 },
+  desktopSubmitText: { fontSize: 13, fontWeight: "700" },
 });

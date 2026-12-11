@@ -12,10 +12,11 @@ import {
   Pressable,
   Platform,
   Linking,
+  useWindowDimensions,
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useGymDetail } from "../../../src/hooks/useGymDetails";
 import { useAvailability } from "../../../src/hooks/useAvailability";
 import { useBookingStore } from "../../../src/store/booking.store";
@@ -37,6 +38,8 @@ import {
 } from "../../../src/utils/timeSlots";
 import { MaterialIcons } from "@expo/vector-icons";
 import { GymDetailSkeleton } from "../../../src/components/gym/SkeletonLoading";
+import { bookingTypography } from "../../../src/components/booking/bookingTypography";
+import { getUserErrorMessage } from "../../../src/utils/apiError";
 
 const { width } = Dimensions.get("window");
 const PHOTO_HEIGHT = Math.round(width * 0.535);
@@ -63,13 +66,19 @@ export default function GymDetailScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const styles = createStyles(theme);
+  const { width: viewportWidth } = useWindowDimensions();
+  const desktopWeb = Platform.OS === "web" && viewportWidth >= 1100;
+  const desktopPhotoHeight = Math.min(
+    560,
+    Math.max(260, Math.round(viewportWidth * 0.265)),
+  );
   const gymId = Number(id);
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/(drawer)/(tabs)");
   };
 
-  const { gym, loading, error } = useGymDetail(gymId);
+  const { gym, loading, error, refetch } = useGymDetail(gymId);
   const {
     availability,
     loading: availLoading,
@@ -90,6 +99,8 @@ export default function GymDetailScreen() {
   const [bookingType, setBookingType] = useState<"SINGLE" | "GROUP">("SINGLE");
   const [headcount, setHeadcount] = useState(1);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const photoScrollerRef = useRef<ScrollView>(null);
+  const [photoPageWidth, setPhotoPageWidth] = useState(width);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const openGallery = () => {
     setGalleryOpen(true);
@@ -167,8 +178,11 @@ export default function GymDetailScreen() {
 
     try {
       await Linking.openURL(mapsUrl);
-    } catch {
-      Alert.alert("Unable to open map", "Please try again later.");
+    } catch (error) {
+      Alert.alert(
+        "Unable to open map",
+        getUserErrorMessage(error, "The gym location could not be opened. Please try again."),
+      );
     }
   };
 
@@ -209,7 +223,7 @@ export default function GymDetailScreen() {
     } catch (error) {
       Alert.alert(
         "Unable to start booking",
-        error instanceof Error ? error.message : String(error),
+        getUserErrorMessage(error, "Your booking could not be started. Please try again."),
       );
     }
   };
@@ -238,6 +252,11 @@ export default function GymDetailScreen() {
     return (
       <View style={styles.centered}>
         <Text style={styles.errorText}>{error ?? "Gym not found"}</Text>
+        {error ? (
+          <TouchableOpacity onPress={() => void refetch()} style={styles.retryBtn}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity onPress={goBack} style={styles.retryBtn}>
           <Text style={styles.retryText}>Go Back</Text>
         </TouchableOpacity>
@@ -259,25 +278,44 @@ export default function GymDetailScreen() {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+    <View style={[styles.container, desktopWeb && styles.desktopPageRoot]}>
+      <ScrollView contentContainerStyle={desktopWeb && styles.desktopScrollContent} showsVerticalScrollIndicator={false}>
         {error ? (
-          <Text style={styles.offlineNotice}>
-            Showing saved gym information. Reconnect to refresh.
-          </Text>
+          <View style={styles.offlineNotice}>
+            <Text style={[styles.offlineNoticeText, { color: theme.error }]}>
+              Showing saved gym information. The latest update failed: {error}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => void refetch()}>
+              <Text style={[styles.offlineNoticeAction, { color: theme.primary }]}>Retry</Text>
+            </TouchableOpacity>
+          </View>
         ) : null}
+        {desktopWeb ? (
+          <Pressable accessibilityRole="link" onPress={() => router.navigate("/(drawer)/(tabs)/" as never)} style={styles.desktopBreadcrumb}>
+            <MaterialIcons name="chevron-left" size={22} color={theme.muted} />
+            <Text style={[styles.desktopBreadcrumbText, { color: theme.muted }]}>Home</Text>
+          </Pressable>
+        ) : null}
+        <View style={[styles.desktopColumns, desktopWeb && styles.desktopColumnsActive]}>
+          <View style={[styles.desktopInfoColumn, desktopWeb && styles.desktopInfoColumnActive]}>
         {/* ── Photo Carousel ── */}
         {gymPhotos.length > 0 ? (
-          <View style={styles.photoDeck}>
+          <View style={[styles.photoDeck, desktopWeb && styles.photoDeckDesktop, desktopWeb && { height: desktopPhotoHeight }]}>
             <ScrollView
-              style={styles.photoScroller}
+              ref={photoScrollerRef}
+              style={[styles.photoScroller, desktopWeb && styles.photoScrollerDesktop, desktopWeb && { height: desktopPhotoHeight }]}
+              onLayout={(event) => {
+                const measuredWidth = event.nativeEvent.layout.width;
+                if (measuredWidth > 0) setPhotoPageWidth(measuredWidth);
+              }}
               horizontal
               pagingEnabled
               nestedScrollEnabled
               directionalLockEnabled
               showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={(event) => {
-                const index = Math.round(event.nativeEvent.contentOffset.x / width);
+                const pageWidth = desktopWeb ? photoPageWidth : width;
+                const index = Math.round(event.nativeEvent.contentOffset.x / Math.max(pageWidth, 1));
                 setActivePhotoIndex(index);
               }}
             >
@@ -285,14 +323,14 @@ export default function GymDetailScreen() {
                 <ExpoImage
                   key={`${index}-${photo}`}
                   source={{ uri: photo }}
-                  style={styles.photo}
+                  style={[styles.photo, desktopWeb && styles.photoDesktop, desktopWeb && { width: photoPageWidth, height: desktopPhotoHeight }]}
                   contentFit="cover"
                   accessibilityLabel={`${gym.name} photo ${index + 1}`}
                 />
               ))}
             </ScrollView>
             <Pressable
-              style={[styles.back, { backgroundColor: theme.card }]}
+              style={[styles.back, desktopWeb && styles.desktopBackHidden, { backgroundColor: theme.card }]}
               onPress={goBack}
               accessibilityRole="button"
               accessibilityLabel="Go back"
@@ -330,9 +368,9 @@ export default function GymDetailScreen() {
             ) : null}
           </View>
         ) : (
-          <View style={styles.photoPlaceholder}>
+          <View style={[styles.photoPlaceholder, desktopWeb && styles.photoPlaceholderDesktop, desktopWeb && { height: desktopPhotoHeight }]}>
             <Pressable
-              style={[styles.back, { backgroundColor: theme.card }]}
+              style={[styles.back, desktopWeb && styles.desktopBackHidden, { backgroundColor: theme.card }]}
               onPress={goBack}
               accessibilityRole="button"
               accessibilityLabel="Go back"
@@ -342,6 +380,17 @@ export default function GymDetailScreen() {
             <Text style={styles.photoPlaceholderText}>No photos</Text>
           </View>
         )}
+        {desktopWeb && gymPhotos.length > 0 ? <View style={styles.desktopThumbnails}>
+          {gymPhotos.slice(0, 4).map((photo, index) => (
+            <Pressable key={`${index}-${photo}`} accessibilityRole="button" accessibilityLabel={`Show photo ${index + 1}`} onPress={() => {
+              setActivePhotoIndex(index);
+              photoScrollerRef.current?.scrollTo({ x: index * photoPageWidth, animated: true });
+            }} style={[styles.desktopThumbnail, index === activePhotoIndex && { borderColor: theme.primary, borderWidth: 2 }]}>
+              <ExpoImage source={{ uri: photo }} style={styles.desktopThumbnailImage} contentFit="cover" />
+            </Pressable>
+          ))}
+          {Array.from({ length: Math.max(0, 4 - gymPhotos.length) }).map((_, index) => <View key={`empty-${index}`} style={[styles.desktopThumbnail, { backgroundColor: theme.input }]}><MaterialIcons name="image" size={28} color={theme.muted} /></View>)}
+        </View> : null}
 
         <Modal
           visible={galleryOpen}
@@ -389,19 +438,21 @@ export default function GymDetailScreen() {
           </View>
         </Modal>
 
-        <View style={styles.content}>
+        <View style={[styles.content, desktopWeb && styles.desktopInfoContent]}>
           {/* ── Gym Info ── */}
-          <View style={styles.gymHeadingRow}>
-            <Text style={styles.gymName}>{gym.name}</Text>
+          <View style={[styles.gymHeadingRow, desktopWeb && styles.desktopGymHeadingRow]}>
+            <Text style={[styles.gymName, desktopWeb && styles.desktopGymName]}>{gym.name}</Text>
             <View
               style={[
                 styles.openStatus,
+                desktopWeb && styles.desktopOpenStatus,
                 !isOpenNow(gym.openingTime, gym.closingTime) && styles.closedStatus,
               ]}
             >
               <Text
                 style={[
                   styles.openStatusText,
+                  desktopWeb && styles.desktopOpenStatusText,
                   !isOpenNow(gym.openingTime, gym.closingTime) && styles.closedStatusText,
                 ]}
               >
@@ -409,7 +460,7 @@ export default function GymDetailScreen() {
               </Text>
             </View>
           </View>
-          <View style={styles.gymMetaRow}>
+          <View style={[styles.gymMetaRow, desktopWeb && styles.desktopGymMetaRow]}>
             {hasGymCoordinates ? (
               <TouchableOpacity
                 accessibilityRole="link"
@@ -418,41 +469,68 @@ export default function GymDetailScreen() {
                 style={styles.gymMetaItem}
               >
                 <MaterialIcons name="location-on" size={19} color={theme.muted} />
-                <Text style={styles.gymMetaText} numberOfLines={1}>{gym.address}</Text>
+                <Text style={[styles.gymMetaText, desktopWeb && styles.desktopGymMetaText]} numberOfLines={1}>{gym.address}</Text>
               </TouchableOpacity>
             ) : (
               <View style={styles.gymMetaItem}>
                 <MaterialIcons name="location-on" size={19} color={theme.muted} />
-                <Text style={styles.gymMetaText} numberOfLines={1}>{gym.address}</Text>
+                <Text style={[styles.gymMetaText, desktopWeb && styles.desktopGymMetaText]} numberOfLines={1}>{gym.address}</Text>
               </View>
             )}
             <View style={styles.gymMetaItem}>
               <MaterialIcons name="schedule" size={19} color={theme.muted} />
-              <Text style={styles.gymMetaText}>
+              <Text style={[styles.gymMetaText, desktopWeb && styles.desktopGymMetaText]}>
                 {formatTimeAmPm(gym.openingTime)} – {formatTimeAmPm(gym.closingTime)}
               </Text>
             </View>
+            {desktopWeb ? (
+              <View style={styles.gymMetaItem}>
+                <MaterialIcons name="groups" size={19} color={theme.muted} />
+                <Text style={[styles.gymMetaText, styles.desktopGymMetaText]}>Capacity {gym.capacity}</Text>
+              </View>
+            ) : null}
           </View>
-          <Text style={styles.capacityText}>Capacity: {gym.capacity}</Text>
+          {!desktopWeb ? <Text style={styles.capacityText}>Capacity: {gym.capacity}</Text> : null}
 
           {gym.amenities.length > 0 && (
-            <View style={styles.section}>
+            <View style={[styles.section, desktopWeb && styles.desktopSection]}>
               <Text style={styles.amenitiesTitle}>Amenities</Text>
               <View style={styles.chipRow}>
                 {gym.amenities.map((item) => (
-                  <View key={item} style={styles.amenityTag}>
-                    <Text style={styles.amenityText}>{item}</Text>
+                  <View key={item} style={[styles.amenityTag, desktopWeb && { backgroundColor: theme.soft }]}>
+                    <Text
+                      style={[
+                        styles.amenityText,
+                        desktopWeb && styles.desktopAmenityText,
+                        desktopWeb && { color: theme.primary },
+                      ]}
+                    >
+                      {item}
+                    </Text>
                   </View>
                 ))}
               </View>
             </View>
           )}
+        </View>
+        </View>
+
+        <View style={[desktopWeb && styles.desktopBookingCard, desktopWeb && { backgroundColor: theme.card, borderColor: theme.border }]}>
+          {desktopWeb ? <Text style={[styles.desktopBookingTitle, { color: theme.foreground }]}>Book a session</Text> : null}
+          <View style={[styles.content, desktopWeb && styles.desktopBookingContent]}>
 
           {/* ── Package Selection ── */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>PACKAGE</Text>
-            {!gym.packages?.some((p) => p.isActive) ? (
-              <Text style={styles.emptyText}>No packages available</Text>
+          <View style={[styles.section, desktopWeb && styles.desktopSection]}>
+            <Text style={[styles.sectionTitle, desktopWeb && styles.desktopSectionTitle]}>PACKAGE</Text>
+            {!Array.isArray(gym.packages) ? (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.emptyText}>Package information was missing from the gym response, so available prices could not be confirmed.</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={() => void refetch()}>
+                  <Text style={{ color: theme.primary, fontWeight: "700" }}>Reload gym and packages</Text>
+                </TouchableOpacity>
+              </View>
+            ) : !gym.packages.some((p) => p.isActive) ? (
+              <Text style={styles.emptyText}>This gym has no active packages available right now.</Text>
             ) : (
               gym.packages
                 ?.filter((p) => p.isActive)
@@ -464,27 +542,28 @@ export default function GymDetailScreen() {
                       onPress={() => handlePackageChange(pkg)}
                       style={[
                         styles.packageCard,
+                        desktopWeb && styles.desktopPackageCard,
                         isSelected && styles.packageCardSelected,
                       ]}
                     >
                       <View style={styles.packageHeader}>
-                        <Text style={styles.packageName}>{pkg.name}</Text>
-                        <Text style={styles.packagePrice}>
+                        <Text style={[styles.packageName, desktopWeb && styles.desktopPackageName]}>{pkg.name}</Text>
+                        <Text style={[styles.packagePrice, desktopWeb && styles.desktopPackagePrice]}>
                           ETB {pkg.price.toLocaleString()}
                         </Text>
                       </View>
-                      <Text style={styles.packageMeta}>
+                      <Text style={[styles.packageMeta, desktopWeb && styles.desktopPackageMeta]}>
                         {pkg.type.charAt(0).toUpperCase() + pkg.type.slice(1)}
                         {" · "}
                         {pkg.durationDays} day
                         {pkg.durationDays > 1 ? "s" : ""}
                       </Text>
                       {pkg.benefits ? (
-                        <Text style={styles.packageBenefits}>
+                        <Text style={[styles.packageBenefits, desktopWeb && styles.desktopPackageMeta]}>
                           {pkg.benefits}
                         </Text>
                       ) : null}
-                      {isSelected && (
+                      {isSelected && !desktopWeb && (
                         <Text style={styles.selectedLabel}>✓ Selected</Text>
                       )}
                     </TouchableOpacity>
@@ -494,8 +573,8 @@ export default function GymDetailScreen() {
           </View>
 
           {/* ── Booking type comes after package selection ── */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>BOOKING TYPE</Text>
+          <View style={[styles.section, desktopWeb && styles.desktopSection]}>
+            <Text style={[styles.sectionTitle, desktopWeb && styles.desktopSectionTitle]}>BOOKING TYPE</Text>
             <View style={styles.bookingTypeTrack}>
               {(["SINGLE", "GROUP"] as const).map((type) => {
                 const selected = bookingType === type;
@@ -516,6 +595,7 @@ export default function GymDetailScreen() {
                     }}
                     style={[
                       styles.bookingTypeOption,
+                      desktopWeb && styles.desktopBookingTypeOption,
                       selected && styles.bookingTypeChipSelected,
                       disabled && styles.disabled,
                     ]}
@@ -523,6 +603,7 @@ export default function GymDetailScreen() {
                     <Text
                       style={[
                         styles.bookingTypeText,
+                        desktopWeb && styles.desktopFieldText,
                         selected && styles.selectedChipText,
                       ]}
                     >
@@ -575,9 +656,9 @@ export default function GymDetailScreen() {
           </View>
 
           {/* ── Date Selection ── */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>DATE</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={[styles.section, desktopWeb && styles.desktopSection]}>
+            <Text style={[styles.sectionTitle, desktopWeb && styles.desktopSectionTitle]}>DATE</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={desktopWeb ? styles.desktopDayRow : undefined}>
               {days.map((day, i) => {
                 const isSelected = isSameDay(day, selectedDate);
                 return (
@@ -586,12 +667,14 @@ export default function GymDetailScreen() {
                     onPress={() => handleDateChange(day)}
                     style={[
                       styles.dayChip,
+                      desktopWeb && styles.desktopDayChip,
                       isSelected && styles.dayChipSelected,
                     ]}
                   >
                     <Text
                       style={[
                         styles.dayLabel,
+                        desktopWeb && styles.desktopDayLabel,
                         isSelected && styles.selectedChipText,
                       ]}
                     >
@@ -600,6 +683,7 @@ export default function GymDetailScreen() {
                     <Text
                       style={[
                         styles.dayNumber,
+                        desktopWeb && styles.desktopDayNumber,
                         isSelected && styles.selectedChipText,
                       ]}
                     >
@@ -612,9 +696,32 @@ export default function GymDetailScreen() {
           </View>
 
           {/* ── Check-in Time ── */}
-          <View style={styles.section}>
-            <Text style={styles.timeSectionTitle}>Check-in Time</Text>
-            {(["AM", "PM"] as const).map((period) => {
+          <View style={[styles.section, desktopWeb && styles.desktopSection]}>
+            <Text style={[styles.timeSectionTitle, desktopWeb && styles.desktopSectionTitle]}>{desktopWeb ? "CHECK-IN TIME" : "Check-in Time"}</Text>
+            {desktopWeb ? (
+              <ScrollView
+                accessibilityLabel="Available check-in times. Scroll to see more."
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={styles.desktopTimeScroll}
+                contentContainerStyle={styles.desktopTimeGrid}
+              >
+                {checkInTimes.map((time) => {
+                  const isSelected = checkInTime === time;
+                  return (
+                    <TouchableOpacity
+                      key={time}
+                      onPress={() => handleCheckInChange(time)}
+                      style={[styles.timeChip, styles.desktopTimeChip, isSelected && styles.timeChipSelected]}
+                    >
+                      <Text style={[styles.timeText, desktopWeb && styles.desktopFieldText, isSelected && styles.selectedChipText]}>
+                        {formatTimeAmPm(time)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            ) : (["AM", "PM"] as const).map((period) => {
               const periodTimes = checkInTimes.filter((time) =>
                 period === "AM"
                   ? Number(time.slice(0, 2)) < 12
@@ -647,10 +754,10 @@ export default function GymDetailScreen() {
 
           {/* ── Duration — only appears after check-in is selected ── */}
           {checkInTime && (
-            <View style={styles.section}>
+            <View style={[styles.section, desktopWeb && styles.desktopSection]}>
               <View style={styles.sectionTitleRow}>
-                <Text style={styles.sectionTitle}>Duration</Text>
-                <Text style={styles.sectionHint}>
+                <Text style={[styles.sectionTitle, desktopWeb && styles.desktopSectionTitle]}>Duration</Text>
+                <Text style={[styles.sectionHint, desktopWeb && styles.desktopSectionHint]}>
                   Max {formatDuration(4)} per visit
                 </Text>
               </View>
@@ -670,6 +777,7 @@ export default function GymDetailScreen() {
                       <Text
                         style={[
                           styles.durationText,
+                          desktopWeb && styles.desktopFieldText,
                           isSelected && styles.selectedChipText,
                         ]}
                       >
@@ -684,17 +792,17 @@ export default function GymDetailScreen() {
               {checkOutTime && (
                 <View style={styles.timeSummary}>
                   <View style={styles.timeSummaryItem}>
-                    <Text style={styles.timeSummaryLabel}>Check-in</Text>
-                    <Text style={styles.timeSummaryValue}>{formatTimeAmPm(checkInTime)}</Text>
+                    <Text style={[styles.timeSummaryLabel, desktopWeb && styles.desktopSectionHint]}>Check-in</Text>
+                    <Text style={[styles.timeSummaryValue, desktopWeb && styles.desktopFieldText]}>{formatTimeAmPm(checkInTime)}</Text>
                   </View>
                   <Text style={styles.timeSummaryArrow}>→</Text>
                   <View style={styles.timeSummaryItem}>
-                    <Text style={styles.timeSummaryLabel}>Checkout</Text>
-                    <Text style={styles.timeSummaryValue}>{formatTimeAmPm(checkOutTime)}</Text>
+                    <Text style={[styles.timeSummaryLabel, desktopWeb && styles.desktopSectionHint]}>Checkout</Text>
+                    <Text style={[styles.timeSummaryValue, desktopWeb && styles.desktopFieldText]}>{formatTimeAmPm(checkOutTime)}</Text>
                   </View>
                   <View style={styles.timeSummaryItem}>
-                    <Text style={styles.timeSummaryLabel}>Duration</Text>
-                    <Text style={styles.timeSummaryValue}>
+                    <Text style={[styles.timeSummaryLabel, desktopWeb && styles.desktopSectionHint]}>Duration</Text>
+                    <Text style={[styles.timeSummaryValue, desktopWeb && styles.desktopFieldText]}>
                       {formatDuration(duration!)}
                     </Text>
                   </View>
@@ -705,11 +813,11 @@ export default function GymDetailScreen() {
 
           {/* ── Availability Result ── */}
           {checkInTime && duration && (
-            <View style={styles.section}>
+            <View style={[styles.section, desktopWeb && styles.desktopSection]}>
               {availLoading ? (
                 <View style={styles.availabilityBadge}>
                   <ActivityIndicator size="small" color="#555" />
-                  <Text style={styles.availabilityText}>
+                  <Text style={[styles.availabilityText, desktopWeb && styles.desktopFieldText]}>
                     Checking availability...
                   </Text>
                 </View>
@@ -744,13 +852,26 @@ export default function GymDetailScreen() {
             </View>
           )}
 
-          {/* Bottom padding for fixed footer */}
-          <View style={{ height: 110 }} />
+          {desktopWeb ? (
+            <View style={styles.desktopContinueSection}>
+              <View style={[styles.footerTotal, styles.desktopFooterTotal]}>
+                <Text style={[styles.footerTotalLabel, styles.desktopFooterTotalLabel]}>Total</Text>
+                <Text style={[styles.footerTotalValue, styles.desktopFooterTotalValue]}>
+                  {selectedPackage && bookingType === "SINGLE" ? `ETB ${selectedPackage.price.toLocaleString()}` : selectedPackage ? "At checkout" : "—"}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={availabilityError ? handleRetryAvailability : handleBookNow} disabled={!canBook && !availabilityError} style={[styles.bookBtn, styles.desktopBookButton, !canBook && !availabilityError && styles.bookBtnDisabled]}>
+                <Text style={[styles.bookBtnText, desktopWeb && styles.desktopButtonText]}>{availabilityError ? "Retry" : "Continue"}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : <View style={{ height: 110 }} />}
+          </View>
+        </View>
         </View>
       </ScrollView>
 
       {/* ── Fixed Book Now Footer ── */}
-      <View style={styles.footer}>
+      <View style={[styles.footer, desktopWeb && styles.desktopFooterHidden]}>
         <View style={styles.footerTotal}>
           <Text style={styles.footerTotalLabel}>Total</Text>
           <Text style={styles.footerTotalValue}>
@@ -782,12 +903,67 @@ export default function GymDetailScreen() {
 const createStyles = (theme: ThemePalette) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.background },
+    desktopPageRoot: { flex: 1 },
+    desktopScrollContent: { width: "84%", maxWidth: 1440, alignSelf: "center", paddingHorizontal: 0, paddingTop: 10, paddingBottom: 48 },
+    desktopBreadcrumb: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", marginBottom: 4, paddingVertical: 4 },
+    desktopBreadcrumbText: { ...bookingTypography.caption, fontWeight: "600" },
+    desktopColumns: { width: "100%" },
+    desktopColumnsActive: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
+    desktopInfoColumn: { width: "100%" },
+    desktopInfoColumnActive: { flex: 1, minWidth: 0 },
+    desktopBookingCard: { width: "33%", minWidth: 300, maxWidth: 500, flexShrink: 0, borderWidth: 1, borderRadius: 14, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 8, ...(Platform.OS === "web" ? { position: "sticky", top: 88 } as any : {}) },
+    desktopBookingTitle: { ...bookingTypography.sectionTitle, marginBottom: 4 },
+    desktopBookingContent: { paddingHorizontal: 0, paddingTop: 3, paddingBottom: 0 },
+    desktopContinueSection: { marginTop: 14, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10, gap: 10 },
+    desktopFooterTotal: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minWidth: 0 },
+    desktopBookButton: { paddingVertical: 10, borderRadius: 10 },
+    desktopFooterHidden: { display: "none" },
+    desktopInfoContent: { paddingHorizontal: 2, paddingTop: 18, paddingBottom: 16 },
+    photoDeckDesktop: { width: "100%", height: 430, borderRadius: 14, overflow: "hidden" },
+    photoScrollerDesktop: { width: "100%", height: 430 },
+    photoDesktop: { width: "100%", height: 430, backgroundColor: theme.skeleton },
+    desktopPackageCard: { minHeight: 54, justifyContent: "center", paddingVertical: 6, paddingHorizontal: 12, marginBottom: 0, borderRadius: 10 },
+    desktopGymHeadingRow: { alignItems: "center", marginBottom: 4 },
+    desktopGymName: { ...bookingTypography.pageTitle, fontWeight: "800" },
+    desktopOpenStatus: { paddingHorizontal: 10, paddingVertical: 5 },
+    desktopOpenStatusText: { ...bookingTypography.caption, fontWeight: "600" },
+    desktopGymMetaRow: { gap: 12, marginTop: 10 },
+    desktopGymMetaText: { ...bookingTypography.secondary },
+    desktopSection: { marginTop: 6 },
+    desktopSectionTitle: { ...bookingTypography.label, marginBottom: 4 },
+    desktopPackageName: { ...bookingTypography.secondary, fontWeight: "600" },
+    desktopPackagePrice: { ...bookingTypography.secondary, fontWeight: "700" },
+    desktopPackageMeta: { ...bookingTypography.caption },
+    desktopDayRow: { gap: 4 },
+    desktopDayChip: { width: 42, flexShrink: 0, marginRight: 0, paddingHorizontal: 2, paddingVertical: 5, borderRadius: 10 },
+    desktopDayLabel: { ...bookingTypography.caption, marginBottom: 1 },
+    desktopDayNumber: { fontSize: 14, lineHeight: 18, fontWeight: "700" },
+    desktopFieldText: { ...bookingTypography.secondary },
+    desktopBookingTypeOption: { paddingVertical: 9 },
+    desktopSectionHint: { ...bookingTypography.caption },
+    desktopButtonText: { ...bookingTypography.button },
+    desktopFooterTotalLabel: { ...bookingTypography.secondary },
+    desktopFooterTotalValue: { ...bookingTypography.sectionTitle, fontWeight: "800" },
+    desktopAmenityText: { ...bookingTypography.caption },
+    desktopTimeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    desktopTimeScroll: { maxHeight: 76, flexGrow: 0 },
+    desktopTimeChip: { width: "31.5%", minHeight: 34, justifyContent: "center", borderRadius: 18, marginRight: 0, paddingHorizontal: 4, paddingVertical: 6 },
+    desktopBackHidden: { display: "none" },
+    photoPlaceholderDesktop: { width: "100%", height: 430, borderRadius: 24 },
+    desktopThumbnails: { flexDirection: "row", gap: 12, marginTop: 12 },
+    desktopThumbnail: { flex: 1, height: 70, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 10, backgroundColor: theme.input, borderColor: "transparent" },
+    desktopThumbnailImage: { width: "100%", height: "100%" },
     offlineNotice: {
-      color: theme.muted,
-      textAlign: "center",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      flexWrap: "wrap",
+      gap: 10,
       paddingHorizontal: 16,
       paddingVertical: 8,
     },
+    offlineNoticeText: { textAlign: "center", flexShrink: 1 },
+    offlineNoticeAction: { fontWeight: "700" },
 
     centered: {
       flex: 1,

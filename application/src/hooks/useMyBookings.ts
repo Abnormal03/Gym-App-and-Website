@@ -4,6 +4,7 @@ import { bookingService } from '../services/booking.service';
 import { MyBooking } from '../types/booking.types';
 import { useAuthStore } from '../store/auth.store';
 import { mergeCachedBookings } from '../services/bookingCache.service';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useMyBookings = () => {
   const memberId = useAuthStore((state) => state.user?.id);
@@ -32,13 +33,9 @@ export const useMyBookings = () => {
           () => undefined,
         );
       }
-    } catch (err: any) {
+    } catch (err) {
       if (requestId !== requestVersion.current) return;
-      setError(
-        typeof err === 'string'
-          ? err
-          : err?.message || "Failed to load your bookings.",
-      );
+      setError(getUserErrorMessage(err, 'Your bookings could not be loaded. Please try again.'));
     } finally {
       if (requestId === requestVersion.current) {
         setLoading(false);

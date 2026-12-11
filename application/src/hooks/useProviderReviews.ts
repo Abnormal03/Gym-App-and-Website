@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { providerService } from '../services/provider.service';
 import { ProviderReview } from '../types/gym.types';
+import { getUserErrorMessage } from '../utils/apiError';
 
 export const useProviderReviews = (providerId: number | null) => {
   const [reviews, setReviews] = useState<ProviderReview[]>([]);
@@ -24,13 +25,7 @@ export const useProviderReviews = (providerId: number | null) => {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(
-          typeof err === 'string'
-            ? err
-            : err instanceof Error
-              ? err.message
-              : 'Unable to load provider reviews',
-        );
+        setError(getUserErrorMessage(err, 'Provider reviews could not be loaded. Please try again.'));
       })
       .finally(() => {
         if (active) setLoading(false);
