@@ -58,6 +58,8 @@ Web auth supports member, admin, provider, and staff login entry points. It norm
 ### Current trainer/provider and payment groundwork
 
 - Backend provider records are typed (trainer, physiotherapist, nutrition consultant) and associated with a gym when applicable. Provider self-service endpoints exist for profile, availability, packages, clients, and nutrition consultation plans.
+- Independent trainer application status is available to pending or approved trainers through `GET /api/me/registration`, returning `{ success: true, registration: { id, name, status, submittedAt, decisionReason } }`.
+- The current nutrition consultation plan is a single effective price/chat-period override, not a set of selectable offerings. `GET /api/me/consultation-plan` returns `consultationPrice` and `chatDays` (plus custom/default metadata); `PUT` accepts either field, and `null` resets it to the platform default. Multiple consultant offerings require a separate product and API/data-model decision.
 - Members can select a provider as part of a gym checkout/session flow.
 - Provider earnings and payout endpoints/UI exist. Gym admins have payout management in the web UI.
 - The reviewed model/routes do **not** establish the requested distinction among private-hired, gym-assigned, and independently registered trainers as full business relationships. Nor do they settle who collects/owes each payment in all three cases.
