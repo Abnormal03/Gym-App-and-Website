@@ -249,6 +249,7 @@ const validateInput = (request) => {
     consultation,
     expectedTotal,
     returnToApp,
+    returnToMemberWeb,
   } = request;
 
   if (!startsAt) {
@@ -257,6 +258,12 @@ const validateInput = (request) => {
 
   if (returnToApp !== undefined && typeof returnToApp !== "boolean") {
     throw new Error("Invalid payment return preference");
+  }
+  if (returnToMemberWeb !== undefined && typeof returnToMemberWeb !== "boolean") {
+    throw new Error("Invalid payment return preference");
+  }
+  if (returnToApp === true && returnToMemberWeb === true) {
+    throw new Error("Conflicting payment return preferences");
   }
 
   const start = parseUtcInstant(startsAt);
@@ -277,6 +284,7 @@ const validateInput = (request) => {
     consultation: consultation == null ? null : { ...consultation },
     expectedTotal: expectedTotal == null ? null : Number(expectedTotal),
     returnToApp: returnToApp === true,
+    returnToMemberWeb: returnToMemberWeb === true,
   };
 
   if (!["SINGLE", "GROUP"].includes(input.bookingType)) {
@@ -1080,6 +1088,7 @@ const createCheckout = async (request) => {
   try {
     payment = await initializePayment(response.bookingId, input.userId, {
       returnToApp: input.returnToApp,
+      returnToMemberWeb: input.returnToMemberWeb,
     });
   } catch (error) {
     // The order and booking are already saved. Keep the full error in the server log.

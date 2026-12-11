@@ -220,6 +220,15 @@ const initializePayment = async (bookingId, userId, options = {}) => {
   ) {
     throw new Error("Invalid payment return preference");
   }
+  if (
+    options.returnToMemberWeb !== undefined &&
+    typeof options.returnToMemberWeb !== "boolean"
+  ) {
+    throw new Error("Invalid payment return preference");
+  }
+  if (options.returnToApp === true && options.returnToMemberWeb === true) {
+    throw new Error("Conflicting payment return preferences");
+  }
 
   if (options.returnToApp === true) {
     if (!process.env.MOBILE_RETURN_URL) {
@@ -309,6 +318,11 @@ const initializePayment = async (bookingId, userId, options = {}) => {
     returnUrl.searchParams.set("return_to_app", "1");
   } else {
     returnUrl.searchParams.delete("return_to_app");
+  }
+  if (options.returnToMemberWeb === true) {
+    returnUrl.searchParams.set("return_to_member_web", "1");
+  } else {
+    returnUrl.searchParams.delete("return_to_member_web");
   }
 
   let chapaResponse;

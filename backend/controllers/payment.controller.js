@@ -174,11 +174,29 @@ const initializePaymentController = async (req, res) => {
         message: "returnToApp must be a boolean",
       });
     }
+    if (
+      req.body?.returnToMemberWeb !== undefined &&
+      typeof req.body.returnToMemberWeb !== "boolean"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "returnToMemberWeb must be a boolean",
+      });
+    }
+    if (req.body?.returnToApp === true && req.body?.returnToMemberWeb === true) {
+      return res.status(400).json({
+        success: false,
+        message: "Conflicting payment return preferences",
+      });
+    }
 
     const payment = await paymentService.initializePayment(
       bookingId,
       req.user.id,
-      { returnToApp: req.body?.returnToApp === true },
+      {
+        returnToApp: req.body?.returnToApp === true,
+        returnToMemberWeb: req.body?.returnToMemberWeb === true,
+      },
     );
 
     return res.status(201).json({
@@ -238,10 +256,14 @@ const chapaCallbackController = async (req, res) => {
 const chapaReturnController = async (req, res) => {
   const txRef = req.query.trx_ref || req.query.tx_ref;
   const returnToApp = req.query.return_to_app === "1";
+  const returnToMemberWeb = req.query.return_to_member_web === "1";
 
   try {
     if (typeof txRef !== "string" || !txRef.trim()) {
       return res.status(400).send("Missing payment reference.");
+    }
+    if (returnToApp && returnToMemberWeb) {
+      return res.status(400).send("Conflicting payment return destinations.");
     }
 
     // Return mobile members to the app immediately. The confirmation screen
@@ -274,6 +296,20 @@ const chapaReturnController = async (req, res) => {
       ? "review"
       : result.outcome || "pending";
 
+    if (returnToMemberWeb) {
+      if (!process.env.MEMBER_WEB_URL) {
+        throw new Error("MEMBER_WEB_URL is not configured");
+      }
+      const memberWebUrl = new URL(process.env.MEMBER_WEB_URL);
+      if (memberWebUrl.protocol !== "https:") {
+        throw new Error("MEMBER_WEB_URL must use HTTPS");
+      }
+      const destination = new URL("/booking/confirmation", memberWebUrl);
+      destination.searchParams.set("tx_ref", txRef);
+      destination.searchParams.set("status", status);
+      return res.redirect(302, destination.toString());
+    }
+
     if (!process.env.FRONTEND_URL) {
       throw new Error("FRONTEND_URL is not configured");
     }
@@ -297,6 +333,19 @@ const chapaReturnController = async (req, res) => {
       error.response?.data || error.message || error,
     );
 
+    if (returnToMemberWeb && process.env.MEMBER_WEB_URL && typeof txRef === "string") {
+      try {
+        const memberWebUrl = new URL(process.env.MEMBER_WEB_URL);
+        if (memberWebUrl.protocol === "https:") {
+          const destination = new URL("/booking/confirmation", memberWebUrl);
+          destination.searchParams.set("status", "verification_error");
+          destination.searchParams.set("tx_ref", txRef);
+          return res.redirect(302, destination.toString());
+        }
+      } catch {
+        // Fall through to the existing portal pending page when member URL is invalid.
+      }
+    }
     if (process.env.FRONTEND_URL) {
       const destination = new URL("/payment-pending", process.env.FRONTEND_URL);
       destination.searchParams.set("status", "verification_error");
