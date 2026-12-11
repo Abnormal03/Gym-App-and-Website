@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSubmit } from '../../hooks/useSubmit';
@@ -6,16 +6,24 @@ import { collect, isEmail, isPhone, required } from '../../utils/validators';
 import { TextField } from '../../components/common/Field';
 import Button from '../../components/common/Button';
 import Logo from '../../components/layout/Logo';
+import { memberAppHref, memberReturnPath } from '../../config/memberApp';
 
 export default function Register() {
   const { register, isAuthenticated, home } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { run, pending, error, fieldErrors } = useSubmit();
+  const memberSignUpHref = memberAppHref('/signup', memberReturnPath(location.state?.from));
+  useEffect(() => {
+    if (memberSignUpHref) window.location.assign(memberSignUpHref);
+  }, [memberSignUpHref]);
   const [values, setValues] = useState({ name: '', email: '', phone: '', password: '' });
   const [errors, setErrors] = useState({});
 
   if (isAuthenticated && !pending) return <Navigate to={location.state?.from?.startsWith('/app/gyms/') ? location.state.from : home} replace />;
+  if (memberSignUpHref) {
+    return null;
+  }
   const set = (k) => (e) => setValues((v) => ({ ...v, [k]: e.target.value }));
 
   const submit = async (e) => {

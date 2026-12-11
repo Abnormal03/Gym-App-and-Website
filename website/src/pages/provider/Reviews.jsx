@@ -8,9 +8,10 @@ import { formatDate } from '../../utils/format';
 
 export default function Reviews() {
   const { user, role } = useAuth();
+  const hasGym = Boolean(user?.gymId);
   // Own reviews: verified GET /api/providers/:id/reviews. Provider id equals the user id in the documented samples.
   const reviews = useAsync(() => providersApi.reviews(user.id, { limit: 20 }), [user.id]);
-  const board = useAsync(() => providersApi.leaderboard({ type: role, limit: 10 }), [role]);
+  const board = useAsync(() => providersApi.leaderboard({ type: role, limit: 10 }), [role, user?.gymId], { enabled: hasGym });
   const items = reviews.data?.items || [];
   const rows = board.data?.items || [];
 
@@ -23,8 +24,8 @@ export default function Reviews() {
 
   return (
     <>
-      <PageHeader title="Reviews and ranking" subtitle="What members said, and how you rank at your gym." />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <PageHeader title="Reviews and ranking" subtitle={hasGym ? 'What members said, and how you rank at your gym.' : 'What members said about your services.'} />
+      <div className={`grid gap-6 ${hasGym ? 'lg:grid-cols-2' : ''}`}>
         <Card title="Your reviews">
           <AsyncView state={reviews} skeleton={<SkeletonList rows={2} />} isEmpty={() => items.length === 0} empty={<EmptyState title="No reviews yet" message="Members can review you after a completed session." />}>
             {() => (
@@ -40,11 +41,11 @@ export default function Reviews() {
             )}
           </AsyncView>
         </Card>
-        <Card title="Gym ranking" padded={false}>
+        {hasGym && <Card title="Gym ranking" padded={false}>
           <div className="p-4">
             {board.loading && !board.data ? <SkeletonList rows={3} /> : board.error ? <ErrorState error={board.error} onRetry={board.reload} /> : rows.length === 0 ? <EmptyState title="Not ranked yet" message="Providers appear after they collect a few reviews." /> : <DataTable columns={cols} rows={rows} rowKey="rank" caption="Ranking" />}
           </div>
-        </Card>
+        </Card>}
       </div>
     </>
   );

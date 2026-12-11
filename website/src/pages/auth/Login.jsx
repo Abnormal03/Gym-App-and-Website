@@ -6,6 +6,7 @@ import { useSubmit } from '../../hooks/useSubmit';
 import { collect, isEmail, required } from '../../utils/validators';
 import Logo from '../../components/layout/Logo';
 import { ROLE_HOME } from '../../config/roles';
+import { memberAppHref, memberReturnPath } from '../../config/memberApp';
 
 const KINDS = [
   { value: 'admin', label: 'Gym admin' },
@@ -54,7 +55,9 @@ export default function Login({ platformOnly = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { run, pending, error } = useSubmit();
-  const [kind, setKind] = useState(platformOnly ? 'superAdmin' : 'admin');
+  const [kind, setKind] = useState(() => (
+    platformOnly ? 'superAdmin' : location.state?.loginKind === 'provider' || location.state?.from?.startsWith('/trainer-registration') ? 'provider' : 'admin'
+  ));
   const [values, setValues] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [show, setShow] = useState(false);
@@ -81,6 +84,8 @@ export default function Login({ platformOnly = false }) {
 
   const visibleKinds = platformOnly ? KINDS.filter((k) => k.value === 'superAdmin') : KINDS.filter((k) => k.value !== 'superAdmin');
   const authFailed = Boolean(error);
+  const memberLoginHref = memberAppHref('/login', memberReturnPath(location.state?.from));
+  const memberRegisterHref = memberAppHref('/signup', memberReturnPath(location.state?.from));
 
   return (
     <div className="ui-modern min-h-screen bg-[#F8FAFC] lg:grid lg:grid-cols-2">
@@ -230,8 +235,13 @@ export default function Login({ platformOnly = false }) {
             ) : (
               <>
                 New to Gym Platform?{' '}
-                <Link to="/register" state={location.state} className="font-semibold text-[#1649E5] hover:underline">Create a member account</Link>
+                {memberRegisterHref ? (
+                  <a href={memberRegisterHref} className="font-semibold text-[#1649E5] hover:underline">Create a member account</a>
+                ) : (
+                  <Link to="/register" state={location.state} className="font-semibold text-[#1649E5] hover:underline">Create a member account</Link>
+                )}
                 {' · '}
+                {memberLoginHref && <><a href={memberLoginHref} className="font-semibold text-[#1649E5] hover:underline">Member sign in</a>{' · '}</>}
                 Platform administrator?{' '}
                 <Link to="/platform-login" className="font-semibold text-[#1649E5] hover:underline">
                   Sign in here

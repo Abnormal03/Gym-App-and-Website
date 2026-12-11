@@ -69,7 +69,7 @@ export default function TrainerRegister() {
           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
           <h1 className="mt-4 text-2xl font-bold">Application submitted</h1>
           <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600">A super-admin will review your trainer profile. Sign in to check your application status; publishing tools unlock after approval.</p>
-          <Link to="/login" className="mt-6 inline-flex font-semibold text-[#1649E5] hover:underline">Return to sign in</Link>
+          <Link to="/login" state={{ loginKind: 'provider' }} className="mt-6 inline-flex font-semibold text-[#1649E5] hover:underline">Sign in to track your application</Link>
         </div> : <>
           <h1 className="text-2xl font-bold">Register as an independent trainer</h1>
           <p className="mt-1.5 text-sm text-slate-600">Your profile stays private until a super-admin reviews and approves your application.</p>
@@ -102,7 +102,7 @@ export default function TrainerRegister() {
             {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error.message || 'Could not submit your application.'}</p>}
             <Button type="submit" size="lg" className="w-full" loading={pending}>Submit for review</Button>
           </form>
-          <p className="mt-5 text-center text-sm text-slate-600">Already registered? <Link to="/login" className="font-semibold text-[#1649E5] hover:underline">Sign in</Link></p>
+          <p className="mt-5 text-center text-sm text-slate-600">Already registered? <Link to="/login" state={{ loginKind: 'provider' }} className="font-semibold text-[#1649E5] hover:underline">Sign in</Link></p>
         </>}
       </section>
     </div>

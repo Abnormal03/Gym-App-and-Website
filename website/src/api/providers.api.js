@@ -1,7 +1,7 @@
 import { api, clean } from './client';
 
 export const providersApi = {
-  registrationStatus: () => api.get('/api/providers/me/registration'),
+  registrationStatus: () => api.get('/api/me/registration'),
   // Member token required
   search: async (params) => (await api.get('/api/providers/search', clean(params))).providers || [],
   trainerOffers: async (gymId) => (await api.get(`/api/gyms/${gymId}/trainer-offers`)).offers || [],
